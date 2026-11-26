@@ -1,93 +1,103 @@
 ---
 name: montage-reel
-description: Prémonter une vidéo face caméra (rush brut) en reel 9:16 ou en vidéo 16:9 prête à retoucher - coupes des ratés, rythme, étalonnage, sous-titres mot à mot, habillage sobre selon la charte, musique et voix mixées - puis livrer la vidéo ET un projet modifiable à la main. Utiliser quand dooc dit « monte ce rush », « prémontage », « /montage-reel », ou donne une vidéo brute à monter.
+description: Monter d'une traite une vidéo face caméra (rush brut) en reel 9:16 ou en vidéo 16:9 - coupes des ratés, rythme, étalonnage, sous-titres mot à mot, habillage sobre selon la charte, musique, bruitages et voix mixés, auto-contrôle - puis livrer la vidéo ET un projet modifiable à la main. Utiliser quand dooc dit « monte ce rush », « prémontage », « /montage-reel », ou donne une vidéo brute à monter.
 ---
 
 # Montage reel
 
-Prémontage, pas montage final : l'IA fait le travail mécanique, dooc garde le goût. Chaque étape ci-dessous finit par une **validation de dooc** avant la suivante, sauf s'il dit « enchaîne ».
+**Une seule validation, pas de questions en route.** dooc donne le rush (et éventuellement une consigne). Tout s'enchaîne jusqu'au livrable sans s'arrêter. Doutes (mot mal compris, coupe hésitante, choix d'étalonnage) : trancher seul, les noter, les lister dans `livrable/rapport.md`. dooc relit à la fin.
 
-Outils : HyperFrames (skills `hyperframes`, `hyperframes-cli`, `media-use` de ce repo) + `ffmpeg`. Tout en local, gratuit. Lancer les commandes avec `HYPERFRAMES_NO_TELEMETRY=1`.
-Règles d'origine : méthode de Pierre Money (vidéo « Comment Claude peut monter vos vidéos comme un pro », 2026-11-15), adaptées.
+Les blocs cités (>) sont les règles de Pierre Money, mot pour mot (vidéo « Comment Claude peut monter vos vidéos comme un pro », 2026-11-15, transcript auto) : les appliquer à la lettre. Les lignes « Comment » sont les outils de ce repo. Adaptations à l'enchaînement sans arrêt : marquées *[adapté]*.
 
-## 0. Préparer
+Outils : HyperFrames (skills `hyperframes`, `hyperframes-cli`, `media-use`, `hyperframes-registry` de ce repo) + `ffmpeg`, en local. Préfixer les commandes par `HYPERFRAMES_NO_TELEMETRY=1`.
 
-- Nouveau projet : `npx hyperframes init <nom> --video <rush> --resolution portrait --skip-skills --skip-transcribe --non-interactive` (16:9 : `--resolution landscape`). `--skip-skills` sinon il réinstalle les skills en global.
-- Lire `charte.md` (à côté de ce fichier). Vide → la construire d'abord avec dooc (section Charte).
-- Banque de médias : `~/git/video-ia/banque/musique/` et `banque/clips/`, fichiers nommés par ce qu'ils contiennent (`musique-calme-piano.mp3`, `clip-ville-nuit.mp4`). Libres de droits ou sous licence uniquement (Pexels, Pixabay, YouTube Audio Library). Rien qui convient → rien.
+## But
 
-## 1. Transcrire
+> Transformer une vidéo brute filmée face caméra en reel vertical 9/16 prêt à publier.
 
-- `npx hyperframes transcribe <rush> --model small --language fr --json` (le modèle par défaut `small.en` **traduit** le français en anglais). Parole sur musique : `--model medium`.
-- Horodatage au mot. Doute sur un mot, un nom propre, un terme technique → demander avant de continuer.
-- Sous-titres déjà fournis par dooc → les utiliser.
+16:9 si dooc le dit. Comment : `npx hyperframes init <nom> --video <rush> --resolution portrait --skip-skills --skip-transcribe --non-interactive` (`landscape` pour du 16:9 ; `--skip-skills`, sinon les skills sont réinstallés en global). Lire `charte.md` ; vide → charte neutre sobre et le signaler dans le rapport.
 
-## 2. Couper
+## 1. Transcription
 
-- Couper les blancs, hésitations, faux départs, répétitions.
-- Passage refait → garder **la dernière prise**. Reprise d'un début de phrase sans pause → la détecter.
-- Jamais couper une phrase propre pour gagner du temps. Jamais recoller des morceaux de prises pour fabriquer une phrase non dite. Jamais couper au ras d'un mot (marge ~80 ms).
-- Pause de 0,3 à 0,5 s avant une révélation ; raccourcir les autres silences.
-- Outil : `node .claude/skills/media-use/scripts/transcript-cut.mjs --plan …` (voir `--help`) pour voir le plan avant de couper.
-- **Livrer à dooc la liste des coupes** (horodatage, texte retiré, raison ; coupes douteuses justifiées). Valider.
+> Commence par transcrire la vidéo en horodatant chaque mot. Si tu as un doute sur un mot, un nom propre ou un terme technique, demande-moi avant de continuer.
+
+*[adapté]* Pas de question : meilleure hypothèse, mot marqué dans le rapport. Sous-titres fournis par dooc → les utiliser.
+Comment : `npx hyperframes transcribe <rush> --model small --language fr --json` (le modèle par défaut `small.en` **traduit** en anglais ; parole sur musique : `--model medium`).
+
+## 2. Coupes
+
+> Coupe les blancs, les hésitations, les faux départs et les répétitions. Quand je refais une phrase ou un passage entier, garde la dernière prise. Il m'arrive aussi de reprendre juste un début de phrase sans pause. Vérifie que le montage reste cohérent. Ne coupe jamais une phrase propre pour gagner du temps et ne recolle jamais des morceaux de prises différentes pour fabriquer une phrase que je n'ai pas dite. Ne coupe jamais au ras d'un mot. Liste-moi tout ce que tu as retiré et justifie chaque coupe douteuse.
+
+Comment : `node .claude/skills/media-use/scripts/transcript-cut.mjs --plan …` (voir `--help`) ; marge ~80 ms autour des mots. La liste des coupes va dans le rapport.
 
 ## 3. Rythme
 
-- Alterner le cadrage à chaque coupe : plan large 100 %, plan serré 115 %. Deux plans consécutifs jamais au même cadrage.
-- Plan long → zoom progressif lent.
+> Alterne le cadrage à chaque coupe. Plan large à 100 %, plan serré à 115 %. Deux plans qui se suivent n'ont jamais le même cadrage. Si un plan dure longtemps, ajoute un zoom progressif lent. Garde une pause de 0,3 à 0,5 seconde avant une révélation et raccourcis les autres silences.
 
-## 4. Image
+## 4. Étalonnage
 
-- Étalonnage cinéma naturel mais punchy : contraste soutenu, ombres légèrement bleutées, lumière légèrement chaude, peau protégée.
-- Montrer **3 intensités sur une même image** avant de choisir : `npx hyperframes grade-compare --for frame.png --grades grades.json` (sous Windows, JSON dans un fichier).
-- Lissage de peau léger, texture visible, jamais d'effet cire (sinon : ne pas lisser, le laisser à dooc).
+> Applique un étalonnage cinéma naturel mais punchy. Contraste soutenu. Ombres légèrement bleutées. Lumière légèrement chaude. Peau protégée. Avant de décider, montre-moi trois intensités sur une même image. Lisse légèrement la peau en gardant sa texture visible, jamais d'effet de cire.
+
+*[adapté]* Les trois intensités sont rendues sur une même image et mises dans le livrable ; appliquer l'intensité moyenne, sauf si une autre est nettement meilleure (le dire dans le rapport).
+Comment : `npx hyperframes grade-compare --for frame.png --grades grades.json` (JSON dans un fichier sous Windows), puis `media-treatment`. Lissage de peau impossible sans effet cire → ne pas lisser, le noter.
 
 ## 5. Sous-titres
 
-- Mot à mot, police très grasse, majuscules, contour ; mots-clés en couleur d'accent (charte).
-- Blocs d'1 ou 2 lignes, jamais à cheval sur deux phrases ; couper de préférence à une virgule.
-- Jamais un mot seul après une virgule ; jamais finir un bloc sur un petit mot (de, la, et, ou, que, le, à…).
-- Hors des zones masquées par l'interface des réseaux (haut ~12 %, bas ~20 %, bord droit ~15 % en 9:16).
+> Affiche des sous-titres animés mot à mot, en police très grasse, majuscule, avec contour. Les mots-clés ressortent en couleur d'accent, découpés en blocs d'une ou deux lignes, jamais à cheval sur deux phrases. Coupe de préférence avec une virgule. Ne laisse jamais un mot seul après une virgule et ne termine jamais un bloc sur un petit mot comme de, la, et, ou, que.
 
-## 6. Habillage (anti-slop)
+Comment : skill `hyperframes` (`references/captions.md`). Hors des zones de l'interface des réseaux (9:16 : haut ~12 %, bas ~20 %, bord droit ~15 %).
 
-- On-screen quand l'info complète ce que dooc dit ; full-screen seulement quand le visuel EST l'info.
-- Une idée par écran, texte court lisible d'un coup d'œil, qui reprend ce qui est dit **sans rien inventer**.
-- Jamais sur le visage, jamais sous les sous-titres. Pas de full-screen dans les 2 premières secondes ni pendant un moment d'émotion. Toujours un peu de vidéo nue entre deux éléments.
-- Clips d'illustration : seulement quand la phrase évoque une image concrète que le visage n'apporte pas ; 3 max ; jamais pendant l'accroche ; choisis par nom de fichier.
-- Pas d'emoji, pas de dégradé violet, pas d'effets gratuits. Dans le doute, moins.
-- Blocs prêts : skill `hyperframes-registry` (vérifier qu'ils respectent la charte).
-- Fin : écran logo si la charte en prévoit un.
+## 6. Habillage
 
-## 7. Son
+> Habille la vidéo en suivant ces règles. Utilise un élément on-screen quand l'information complète ce que je dis et un full-screen seulement quand le visuel est l'information. Une seule idée par écran, des textes courts, compréhensibles en un coup d'œil, qui reprennent ce que je dis sans rien inventer. Ne couvre jamais mon visage, pas de full-screen dans les deux premières secondes ni pendant un moment d'émotion. Laisse toujours un peu de vidéo nue entre deux éléments et n'affiche jamais un élément sous les sous-titres. Respecte strictement la charte graphique ci-jointe.
 
-- Voix : retirer les basses parasites (passe-haut ~80 Hz), réduire l'effet pièce fermée, la rendre claire sur téléphone (+2 à 3 dB vers 3 kHz), adoucir les sibilantes. Débruiter seulement si un souffle est vraiment audible.
-- Musique de fond nettement sous la voix (compréhensible sur un téléphone à bas volume), remontée légèrement dans les pauses, fin en fondu. Ducking : skill `media-use` (`references/mixing.md`).
-- Bruitages très discrets sur les éléments d'habillage, pas plus.
-- Volume final réseaux sociaux : ~ -14 LUFS intégré, crête ≤ -1 dBTP.
+Pierre Money ajoute : sans règles claires, l'IA en met trop ; écran de fin avec logo si la charte en prévoit un. Comment : blocs `hyperframes-registry`, restylés à la charte.
 
-## 8. Contrôle avant livraison
+## 7. Musique et clips d'illustration
 
-- Re-transcrire la vidéo finale, comparer à l'originale : aucune coupe oubliée, aucun mot mangé, aucune phrase propre raccourcie, pauses naturelles.
-- `npx hyperframes snapshot` sur quelques instants : rien sur le visage ni les sous-titres. `npx hyperframes check` doit passer.
-- Mesurer le volume (`npx hyperframes audio` ou `ffmpeg -af ebur128`).
-- Corriger avant de livrer.
+> Tu peux utiliser de la musique et des vidéos pour habiller le montage. Si tu le fais, récupère ce contenu uniquement dans mon dossier musique et vidéo d'illustration. Utilise les clips d'illustration uniquement quand ma phrase évoque une image concrète que mon visage n'apporte pas. Pas plus de trois par vidéo. Jamais pendant l'accroche, et choisis-les d'après leur nom de fichier. Si aucun clip ne convient, n'en utilise pas.
 
-## 9. Livrer (pour retoucher à la main)
+Dossier : `~/git/video-ia/banque/musique/` et `banque/clips/` (au lieu de son Drive). Bruitages : `banque/sons/`, sinon Openverse en CC0/CC BY via `npx hyperframes media-use resolve --type sfx` (crédits CC BY → rapport). Ne jamais générer de musique sans que dooc l'ait demandé.
+
+## 8. Mixage
+
+> Mixe la musique en fond. Elle doit toujours rester nettement sous ma voix, au point que je sois compris sans effort, même sur un téléphone à faible volume. Remonte-la légèrement dans les pauses et fais-la finir en fondu. Ajoute aussi des bruitages très discrets sur les éléments d'habillage. N'utilise que de la musique libre de droits que je te fournis ou qui se trouve dans mon dossier.
+
+Comment : ducking et « carve » du skill `media-use` (`references/mixing.md`) : musique ~0,3–0,4 sous la voix, remontée dans les pauses. Volume final ~ -14 LUFS intégré, crête ≤ -1 dBTP.
+
+## 9. Voix
+
+> Améliore la qualité de ma voix, retire les basses parasites, réduis le côté enfermé dans une pièce, rends-la claire sur téléphone et adoucis les sifflantes. Ne débruite que si un souffle est vraiment audible.
+
+Comment (ffmpeg, à doser à l'écoute du rush) : basses parasites → passe-haut ~80 Hz ; effet pièce → creux doux ~250–400 Hz ; clarté téléphone → +2 à 3 dB vers 3 kHz (`references/mixing.md`) ; sifflantes → `deesser` ; souffle audible seulement → `afftdn` léger.
+
+## 10. Contrôle final
+
+> Une fois le montage terminé, transcris à nouveau la vidéo finale et compare-la avec la vidéo d'origine. Vérifie qu'aucune coupe n'a été oubliée, qu'aucun mot n'a été mangé, qu'aucune phrase propre n'a été raccourcie et que les pauses entre les phrases restent naturelles. Contrôle ensuite quelques images : aucun élément ne doit couvrir mon visage ni les sous-titres. Vérifie enfin que le volume final est correct pour les réseaux sociaux. Corrige ce qui ne va pas avant de me livrer la vidéo.
+
+Comment : `transcribe` sur le rendu, `npx hyperframes snapshot`, `npx hyperframes check`, `ffmpeg -af ebur128`.
+
+## 11. Livrable
+
+> Livre-moi la vidéo finale, une cover, une légende pour le post avec quelques hashtags et un projet Premiere avec la timeline complète pour que je puisse retoucher le montage.
 
 Dans `<projet>/livrable/` :
-- `video.mp4` (rendu final) et `cover.png`.
-- `legende.txt` : légende du post + 3 à 5 hashtags.
-- `coupes.srt` et `sous-titres.srt`.
-- `timeline.xml` : timeline des coupes au format **FCP7 XML** (xmeml), importable dans DaVinci Resolve (gratuit), Premiere et Kdenlive, pointant vers le rush d'origine, pour refaire les coupes à la main.
-- Le projet HyperFrames lui-même reste modifiable à la main : `npx hyperframes preview` (studio) pour bouger sous-titres, habillage, timing.
+- `video.mp4`, `cover.png`, `legende.txt`
+- `timeline.xml` : timeline des coupes en **FCP7 XML** (xmeml) pointant vers le rush d'origine ; s'ouvre dans Premiere, DaVinci Resolve, Kdenlive (à la place du projet Premiere)
+- `sous-titres.srt`, `etalonnage-3-intensites.png`
+- `rapport.md` : coupes faites (horodatage, texte, raison), mots incertains, choix tranchés seul, crédits CC BY
+- Le projet HyperFrames reste modifiable à la main : `npx hyperframes preview`
 
-## Charte (à faire une fois, conversation à part)
+## Charte (une fois, à part)
 
-Rôle : directeur artistique de vidéos verticales. Produire `charte.md` : couleur principale, complémentaire, accent (hex + rôle de chacune) ; police titres, police texte, police sous-titres très lisible ; formes ; éléments on-screen (petits, transparents, ne cachent pas le visage) et full-screen ; vibe originale et reconnaissable ; lisible sur téléphone ; zones d'interface respectées ; pas d'emoji. Montrer des exemples d'habillage rendus (`hyperframes snapshot`) et itérer jusqu'à accord de dooc.
+> Tu es directeur artistique spécialisé dans les vidéos verticales pour les réseaux sociaux. Crée la charte graphique complète de ma chaîne. Je veux une vibe originale et reconnaissable. Définis une couleur principale, une couleur complémentaire et une couleur d'accent, avec le code de chaque couleur et son rôle précis. Définis une typographie pour les titres, une pour les textes et une police très lisible pour les sous-titres. Ajoute des formes. Cette charte servira à habiller des reels en 9/16 avec deux types d'éléments : des éléments on-screen, de petits éléments transparents qui s'affichent par-dessus ma vidéo sans cacher mon visage, et des éléments full-screen, des écrans entiers pour les informations plus importantes. Tout doit être lisible sur un téléphone, avec des textes courts, et respecter les zones de l'écran masquées par l'interface des réseaux sociaux. Pas d'emoji.
+
+Puis « Montre-moi des exemples d'habillage avec cette charte » (rendus `hyperframes snapshot`). Résultat → `charte.md`.
 
 ## Améliorer le skill
 
-- Retour de dooc (« sous-titres trop petits ») → corriger la vidéo **et** mettre à jour ce fichier ou `charte.md` pour tous les montages suivants.
-- De temps en temps : relire tout le skill, supprimer l'obsolète et le redondant, regrouper, vérifier en remontant la même vidéo.
-- Ce repo est versionné : commit après chaque changement de règle.
+> Les sous-titres sont trop petits. Corrige la vidéo et mets à jour le skill pour que ce soit pris en compte dans tous mes prochains montages.
+
+Chaque retour de dooc → corriger la vidéo **et** ce fichier (ou `charte.md`), puis commit. De temps en temps :
+
+> Relis tout le skill, supprime ce qui est obsolète ou redondant, regroupe ce qui peut l'être et rends-le plus efficace sans changer la qualité du résultat. Vérifie ensuite en remontant la même vidéo.
