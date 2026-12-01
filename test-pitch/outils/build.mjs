@@ -1,0 +1,280 @@
+// Montage d'une prise face caméra selon le skill montage-reel.
+// Usage : node outils/build.mjs <dossier-prise> [--no-ffmpeg]
+// Entrées : <prise>/config.json, <prise>/projet/transcript.json, <prise>/projet/<rush>.mp4
+// Sorties : projet/montage.mp4 (coupes + voix traitée), projet/index.html (cadrages, étalonnage,
+// sous-titres), projet/segments.json, livrable/sous-titres.srt, livrable/timeline.xml, livrable/coupes.md
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import * as ILL from './illus.mjs';
+
+const dir = path.resolve(process.argv[2]);
+const noFfmpeg = process.argv.includes('--no-ffmpeg');
+const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+const proj = path.join(dir, 'projet');
+const liv = path.join(dir, 'livrable');
+fs.mkdirSync(liv, { recursive: true });
+const words = JSON.parse(fs.readFileSync(path.join(proj, 'transcript.json'), 'utf8'));
+const rush = path.join(proj, cfg.rush);
+const rushDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', rush]).toString());
+
+// ---------- 0. Fins de mots : Parakeet colle le silence suivant au dernier mot d'une phrase ----------
+// On cherche les silences réels (silencedetect) et on arrête le mot au début du silence qu'il contient.
+const silFile = path.join(proj, 'silences.json');
+if (!fs.existsSync(silFile)) {
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-i', rush, '-vn', '-af', 'highpass=f=80,silencedetect=noise=-55dB:d=0.3', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const sil = [];
+  let st = null;
+  for (const line of r.stderr.split('\n')) {
+    const a = line.match(/silence_start: ([\d.]+)/); if (a) st = +a[1];
+    const b = line.match(/silence_end: ([\d.]+)/); if (b && st !== null) { sil.push([st, +b[1]]); st = null; }
+  }
+  if (st !== null) sil.push([st, rushDur]);
+  fs.writeFileSync(silFile, JSON.stringify(sil));
+}
+const silences = JSON.parse(fs.readFileSync(silFile, 'utf8'));
+let clipped = 0;
+for (const w of words) {
+  if (w.end - w.start < 0.6) continue;
+  const s = silences.find(([a]) => a > w.start + 0.15 && a < w.end);
+  if (s) { w.end = s[0]; clipped++; }
+}
+
+// ---------- 1. Mots gardés ----------
+const removed = new Set();
+for (const [a, b] of cfg.cuts) for (let i = a; i <= b; i++) removed.add(i);
+const kept = words.map((w, i) => ({ ...w, i })).filter((w) => !removed.has(w.i));
+
+// ---------- 2. Segments ----------
+const PAUSE = 0.5;      // au-delà : silence raccourci
+const KEEP_LEAD = cfg.lead ?? 0.2; // silence gardé avant la reprise
+const KEEP_TAIL = cfg.tail ?? 0.2; // silence gardé après le dernier mot (retour dooc : couper dès la fin du mot, il regarde son texte)
+const CUT_MARGIN = 0.1; // marge autour d'un mot au bord d'une coupe (~80 ms mini)
+const segs = [];
+let cur = null;
+kept.forEach((w, k) => {
+  const prevKept = kept[k - 1];
+  const prevWord = words[w.i - 1];
+  const afterCut = prevKept && prevKept.i !== w.i - 1;
+  const bigGap = prevKept && w.start - prevKept.end > PAUSE;
+  if (!cur || afterCut || bigGap) {
+    if (cur) segs.push(cur);
+    let lead;
+    if (!prevWord) lead = Math.min(0.15, w.start);
+    else {
+      const g = Math.max(0, w.start - prevWord.end);
+      lead = afterCut ? Math.min(CUT_MARGIN, g / 2) : Math.min(KEEP_LEAD, g / 2);
+    }
+    cur = { first: w.i, last: w.i, srcStart: w.start - lead, afterCut: !!afterCut };
+  }
+  cur.last = w.i;
+});
+segs.push(cur);
+segs.forEach((s, n) => {
+  const lastW = words[s.last];
+  const nextW = words[s.last + 1];
+  const nextSeg = segs[n + 1];
+  let tail;
+  if (!nextW) tail = Math.min(0.6, rushDur - lastW.end);
+  else {
+    const g = Math.max(0, nextW.start - lastW.end);
+    const cutAfter = nextSeg && nextSeg.afterCut;
+    tail = cutAfter ? Math.min(CUT_MARGIN, g / 2) : Math.min(KEEP_TAIL, g / 2);
+  }
+  s.srcEnd = lastW.end + tail;
+  // durée calée sur un nombre entier d'images (30 i/s) : pas de dérive image/son au fil des plans
+  s.srcEnd = Math.min(rushDur, s.srcStart + Math.round((s.srcEnd - s.srcStart) * 30) / 30);
+});
+let t = 0;
+segs.forEach((s, n) => {
+  s.outStart = +t.toFixed(3);
+  s.dur = +(s.srcEnd - s.srcStart).toFixed(3);
+  s.scale = n % 2 ? 1.15 : 1; // alternance plan large 100 % / serré 115 %
+  t += s.dur;
+});
+const total = +t.toFixed(3);
+const toOut = (src) => {
+  for (const s of segs) if (src >= s.srcStart - 1e-6 && src <= s.srcEnd + 1e-6) return s.outStart + (src - s.srcStart);
+  return null;
+};
+fs.writeFileSync(path.join(proj, 'segments.json'), JSON.stringify({ total, segs }, null, 1));
+
+// ---------- 3. ffmpeg : coupes + voix ----------
+if (!noFfmpeg) {
+  // Un fichier par plan (seek précis + réencodage), puis concaténation : pas de split géant en mémoire
+  const tmp = path.join(proj, '.plans');
+  fs.mkdirSync(tmp, { recursive: true });
+  const list = [];
+  segs.forEach((s, n) => {
+    const f = path.join(tmp, `plan${String(n).padStart(3, '0')}.mkv`);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', s.srcStart.toFixed(3), '-i', rush, '-t', s.dur.toFixed(3),
+      '-vf', 'fps=30', '-af', `aresample=48000,afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, s.dur - 0.012).toFixed(3)}:d=0.012`,
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', f], { stdio: 'inherit' });
+    list.push(`file '${f.replace(/\\/g, '/')}'`);
+  });
+  fs.writeFileSync(path.join(tmp, 'liste.txt'), list.join('\n'));
+  // Voix : passe-haut 80 Hz (basses parasites), creux 320 Hz (effet pièce), +2,5 dB à 3 kHz (clarté téléphone), de-esser, -14 LUFS / -1,5 dBTP
+  const voice = 'highpass=f=80,equalizer=f=320:t=q:w=1:g=-2.5,equalizer=f=3000:t=q:w=1:g=2.5,deesser=i=0.4,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'liste.txt'), '-af', voice,
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', path.join(proj, 'montage.mp4')], { stdio: 'inherit' });
+}
+
+// ---------- 4. Mots affichés ----------
+const disp = [];
+for (const w of kept) {
+  const fix = cfg.fixes[String(w.i)];
+  const text = fix !== undefined ? fix : w.text;
+  const s = toOut(w.start), e = toOut(w.end);
+  if (s === null) continue;
+  if (text === '') { if (disp.length) disp[disp.length - 1].end = e ?? disp[disp.length - 1].end; continue; }
+  disp.push({ text, start: s, end: e ?? s + 0.2, i: w.i });
+}
+
+// ---------- 5. Blocs de sous-titres ----------
+const SMALL = new Set(['de', 'la', 'le', 'les', 'et', 'ou', 'que', 'qui', 'un', 'une', 'des', 'du', 'à', 'au', 'aux', 'en', 'pour', 'je', 'tu', 'il', 'elle', 'on', 'ce', 'ma', 'ta', 'sa', 'mon', 'ton', 'son', 'mes', 'tes', 'ses', 'ces', 'cette', 'se', 'me', 'te', 'ne', 'dans', 'sur', 'par', 'avec', 'nous', 'vous', 'si', 'parce', 'mais', 'car', 'donc', 'puis', "j'en", "j'ai", "c'est", "qu'un", "qu'une", "d'un", "d'une", 'y', 'a', 'est', 'sont', 'doit', 'autre', 'très', 'plus', 'tout', 'tous', 'lors', 'alors', 'où', 'comme']);
+const bare = (x) => x.toLowerCase().replace(/[.,!?;:]/g, '');
+const endsSentence = (x) => /[.!?]$/.test(x);
+const endsComma = (x) => /,$/.test(x);
+const MAXW = 3, MAXC = 20;
+const groups = [];
+let g = [];
+const close = () => { if (g.length) groups.push(g); g = []; };
+for (let k = 0; k < disp.length; k++) {
+  const w = disp[k];
+  g.push(w);
+  const next = disp[k + 1];
+  if (!next) { close(); break; }
+  // mots restants jusqu'à la fin de phrase
+  let rest = 0;
+  for (let j = k + 1; j < disp.length; j++) { rest++; if (endsSentence(disp[j].text)) break; }
+  const chars = g.map((x) => x.text).join(' ').length;
+  const pause = next.start - w.end >= 0.5;
+  if (endsSentence(w.text)) { close(); continue; }
+  if (rest === 1) continue; // ne jamais laisser un mot seul en fin de phrase : on l'embarque
+  if (endsComma(w.text) && rest >= 2) {
+    // ne laisse jamais un mot seul après une virgule : couper seulement si le morceau suivant fait ≥ 2 mots
+    let seg = 0; for (let j = k + 1; j < disp.length; j++) { seg++; if (endsComma(disp[j].text) || endsSentence(disp[j].text)) break; }
+    if (seg >= 2 && g.length >= 2) { close(); continue; }
+  }
+  if (g.length >= MAXW || chars >= MAXC || pause) {
+    // ne termine jamais un bloc sur un petit mot : reporter les petits mots de fin au bloc suivant ;
+    // un bloc fait seulement de petits mots ne se ferme pas, il continue (au pire 5 mots)
+    let cut = g.length;
+    while (cut > 0 && SMALL.has(bare(g[cut - 1].text))) cut--;
+    if (cut === 0) { if (g.length < 5) continue; cut = g.length; }
+    const carry = g.splice(cut); close(); g.push(...carry);
+  }
+}
+// Garde-fou : bloc final d'un seul petit mot → fusion avec le précédent (même phrase)
+for (let n = groups.length - 1; n > 0; n--) {
+  const gg = groups[n];
+  if (gg.length === 1 && SMALL.has(bare(gg[0].text)) && !endsSentence(groups[n - 1].at(-1).text)) { groups[n - 1].push(...gg); groups.splice(n, 1); }
+}
+groups.forEach((gg, n) => {
+  gg.start = Math.max(0.1, gg[0].start - 0.05);
+  const nextStart = groups[n + 1] ? Math.max(0.1, groups[n + 1][0].start - 0.05) : total;
+  gg.end = Math.min(nextStart, Math.max(gg.at(-1).end + 0.35, gg.at(-1).start + 0.3));
+  gg.end = Math.min(gg.end, total);
+});
+
+// ---------- 6. Composition HyperFrames ----------
+const KW = new Set(cfg.keywords.map((x) => x.toUpperCase()));
+const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const grade = JSON.parse(fs.readFileSync(path.join(proj, 'grades.json'), 'utf8')).find((x) => x.label === 'moyen').grading;
+const capHtml = groups.map((gg, n) => `        <div class="cap" id="g${n}" data-layout-allow-safe-zone>${gg.map((w, j) => `<span class="w${KW.has(w.text.toUpperCase()) || KW.has(bare(w.text).toUpperCase()) ? ' kw' : ''}" id="g${n}w${j}">${esc(w.text)}</span>`).join(' ')}</div>`).join('\n');
+// Illustrations (config.illus : { from, to, kind, src?, steps? } en index de mots)
+const outOfWord = (i) => toOut(words[i].start);
+const illus = (cfg.illus || []).map((x, k) => ILL.render({ ...x, id: `il${k}`, t0: Math.max(0, toOut(words[x.from].start) - 0.1), t1: Math.min(total, toOut(words[x.to].end) + 0.15), at: outOfWord }));
+let js = illus.map((x) => x.js).join('');
+segs.forEach((s) => {
+  if (s.dur > 4) js += `      tl.fromTo("#cam", { scale: ${s.scale} }, { scale: ${+(s.scale * 1.04).toFixed(3)}, duration: ${s.dur}, ease: "none", immediateRender: false }, ${s.outStart});\n`;
+  else js += `      tl.set("#cam", { scale: ${s.scale} }, ${s.outStart});\n`;
+});
+groups.forEach((gg, n) => {
+  js += `      tl.set("#g${n}", { opacity: 1, visibility: "visible" }, ${gg.start.toFixed(3)});\n`;
+  gg.forEach((w, j) => { js += `      tl.fromTo("#g${n}w${j}", { opacity: 0, y: 14, scale: 0.9 }, { opacity: 1, y: 0, scale: 1, duration: 0.12, ease: "back.out(2)", immediateRender: false }, ${Math.max(gg.start, w.start - 0.03).toFixed(3)});\n`; });
+  js += `      tl.set("#g${n}", { opacity: 0, visibility: "hidden" }, ${gg.end.toFixed(3)});\n`;
+});
+const html = `<!doctype html>
+<html lang="fr" data-resolution="portrait">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <!-- Généré par test-pitch/outils/build.mjs depuis config.json (coupes) et transcript.json. Modifiable à la main. -->
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+      body { font-family: "Montserrat", sans-serif; }
+      #cam { position: absolute; inset: 0; transform-origin: ${cfg.origin}; overflow: hidden; }
+      #captions { position: absolute; inset: 0; pointer-events: none; }
+      /* Sous-titres : très gras, majuscules, contour ; zone sûre 9:16 (bas 20 %, haut 12 %, droite 15 %) */
+      .cap { position: absolute; left: 60px; right: 162px; bottom: 400px; text-align: center; opacity: 0; visibility: hidden;
+             font-family: "Montserrat", sans-serif; font-weight: 900; font-size: 78px; line-height: 1.08; text-transform: uppercase;
+             color: #ffffff; -webkit-text-stroke: 14px #0b0b0b; paint-order: stroke fill; letter-spacing: 0.5px; overflow: visible; }
+      .cap .w { display: inline-block; }
+      /* Charte vide : accent neutre jaune */
+      .cap .kw { color: #ffd43b; }
+${ILL.CSS}    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="${total}" data-width="1080" data-height="1920" data-fps="30">
+      <div id="cam">
+        <video id="a-roll" class="clip" src="montage.mp4" playsinline data-start="0" data-duration="${total}" data-track-index="0" data-has-audio="true"
+          data-color-grading='${JSON.stringify(grade)}'
+          style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover"></video>
+      </div>
+      <div id="illus">
+${illus.map((x) => x.html).join('\n')}
+      </div>
+      <div id="captions" class="clip" data-start="0" data-duration="${total}" data-track-index="1" data-track-kind="captions">
+${capHtml}
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+${js}      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
+`;
+fs.writeFileSync(path.join(proj, 'index.html'), html);
+
+// ---------- 7. SRT ----------
+const ts = (x) => { const ms = Math.round(x * 1000); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
+fs.writeFileSync(path.join(liv, 'sous-titres.srt'), groups.map((gg, n) => `${n + 1}\n${ts(gg.start)} --> ${ts(gg.end)}\n${gg.map((w) => w.text).join(' ')}\n`).join('\n'));
+
+// ---------- 8. Timeline FCP7 XML (xmeml) vers le rush d'origine ----------
+const FPS = 30;
+const fr = (x) => Math.round(x * FPS);
+const rushUrl = 'file://localhost/' + rush.replace(/\\/g, '/').replace(/ /g, '%20');
+const rate = `<rate><timebase>${FPS}</timebase><ntsc>FALSE</ntsc></rate>`;
+const fileDef = `<file id="rush"><name>${cfg.rush}</name><pathurl>${rushUrl}</pathurl>${rate}<duration>${fr(rushDur)}</duration><media><video><samplecharacteristics><width>1080</width><height>1920</height></samplecharacteristics></video><audio><channelcount>1</channelcount></audio></media></file>`;
+const clip = (s, n, kind) => `<clipitem id="${kind}${n}"><name>${cfg.rush}</name><duration>${fr(rushDur)}</duration>${rate}<start>${fr(s.outStart)}</start><end>${fr(s.outStart) + fr(s.srcEnd) - fr(s.srcStart)}</end><in>${fr(s.srcStart)}</in><out>${fr(s.srcEnd)}</out>${n === 0 && kind === 'v' ? fileDef : '<file id="rush"/>'}${kind === 'a' ? '<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>' : ''}</clipitem>`;
+const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xmeml>
+<xmeml version="4">
+<sequence id="seq"><name>${esc(cfg.titre)}</name><duration>${fr(total)}</duration>${rate}
+<media>
+<video><format><samplecharacteristics>${rate}<width>1080</width><height>1920</height></samplecharacteristics></format>
+<track>${segs.map((s, n) => clip(s, n, 'v')).join('\n')}</track></video>
+<audio><track>${segs.map((s, n) => clip(s, n, 'a')).join('\n')}</track></audio>
+</media></sequence>
+</xmeml>
+`;
+fs.writeFileSync(path.join(liv, 'timeline.xml'), xml);
+
+// ---------- 9. Liste des coupes pour le rapport ----------
+const f2 = (x) => { const m = Math.floor(x / 60); return `${m}:${(x - m * 60).toFixed(2).padStart(5, '0')}`; };
+let md = `| Rush (début–fin) | Texte retiré | Raison |\n|---|---|---|\n`;
+for (const [a, b, why] of cfg.cuts) md += `| ${f2(words[a].start)}–${f2(words[b].end)} | « ${words.slice(a, b + 1).map((w) => w.text).join(' ')} » | ${why} |\n`;
+// silences raccourcis
+let sil = 0, silCount = 0;
+for (let n = 1; n < segs.length; n++) if (!segs[n].afterCut) { silCount++; sil += segs[n].srcStart - segs[n - 1].srcEnd; }
+const lead = segs[0].srcStart, tail = rushDur - segs.at(-1).srcEnd;
+md += `\nSilences : ${silCount} pauses de plus de ${PAUSE} s ramenées à ~${(KEEP_LEAD + KEEP_TAIL).toFixed(2)} s (${sil.toFixed(1)} s retirées) ; début ${lead.toFixed(1)} s et fin ${tail.toFixed(1)} s de rush muet retirés.\n`;
+md += `\nDurée : rush ${rushDur.toFixed(1)} s → montage ${total.toFixed(1)} s, ${segs.length} plans, ${groups.length} blocs de sous-titres.\n`;
+fs.writeFileSync(path.join(liv, 'coupes.md'), md);
+fs.writeFileSync(path.join(proj, 'captions.json'), JSON.stringify(groups.map((gg) => ({ start: gg.start, end: gg.end, text: gg.map((w) => w.text).join(' ') })), null, 1));
+console.log(JSON.stringify({ clipped, total, segs: segs.length, groups: groups.length, rushDur }));

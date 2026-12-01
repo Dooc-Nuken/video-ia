@@ -1,3 +1,15 @@
 node_modules/
 */renders/
 .thumbnails/
+
+# test-pitch : rushes et rendus (lourds), hors git
+test-pitch/**/*.mp4
+test-pitch/**/*.wav
+test-pitch/**/.hyperframes/
+test-pitch/_candidats/
+test-pitch/**/.plans/
+test-pitch/**/.morceaux/
+test-pitch/**/.controle/
+test-pitch/**/*.mkv
+test-pitch/**/assets/cc0/cand/
+test-pitch/prise1-174933/

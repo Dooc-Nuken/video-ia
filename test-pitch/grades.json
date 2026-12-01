@@ -1,0 +1,5 @@
+[
+ {"label":"leger","grading":{"intensity":1,"adjust":{"exposure":0.03,"contrast":0.08,"temperature":0.04,"vibrance":0.1},"wheels":{"shadows":{"hue":210,"amount":0.04,"level":0},"highlights":{"hue":35,"amount":0.03,"level":0}}}},
+ {"label":"moyen","grading":{"intensity":1,"adjust":{"exposure":0.05,"contrast":0.16,"temperature":0.08,"vibrance":0.2,"blacks":-0.08},"wheels":{"shadows":{"hue":210,"amount":0.08,"level":0},"highlights":{"hue":35,"amount":0.06,"level":0}},"details":{"vignette":0.12}}},
+ {"label":"fort","grading":{"intensity":1,"adjust":{"exposure":0.06,"contrast":0.26,"temperature":0.12,"vibrance":0.3,"blacks":-0.15},"wheels":{"shadows":{"hue":210,"amount":0.13,"level":0},"highlights":{"hue":35,"amount":0.1,"level":0}},"details":{"vignette":0.2}}}
+]

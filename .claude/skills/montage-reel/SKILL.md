@@ -30,6 +30,10 @@ Comment : `npx hyperframes transcribe <rush> --model small --language fr --json`
 
 Comment : `node .claude/skills/media-use/scripts/transcript-cut.mjs --plan …` (voir `--help`) ; marge ~80 ms autour des mots. La liste des coupes va dans le rapport.
 
+Retour de dooc (2026-12-01) : couper chaque plan plus court, dès la fin du dernier mot. Quand dooc lit son texte, il regarde à droite en fin de ligne : ce regard ne doit jamais rester à l'écran. Une phrase sans sens à l'écoute se retire ou se signale « à retourner » dans le rapport.
+
+Retour de dooc (2026-12-01) : une phrase laissée en plan est un raté, pas une phrase propre. Quand dooc se plante ou sent une erreur, il s'arrête en pleine phrase puis redit la phrase ou passe à autre chose : couper le bout inachevé, garder la reprise.
+
 ## 3. Rythme
 
 > Alterne le cadrage à chaque coupe. Plan large à 100 %, plan serré à 115 %. Deux plans qui se suivent n'ont jamais le même cadrage. Si un plan dure longtemps, ajoute un zoom progressif lent. Garde une pause de 0,3 à 0,5 seconde avant une révélation et raccourcis les autres silences.
@@ -56,6 +60,11 @@ Pierre Money ajoute : sans règles claires, l'IA en met trop ; écran de fin ave
 ## 7. Musique et clips d'illustration
 
 > Tu peux utiliser de la musique et des vidéos pour habiller le montage. Si tu le fais, récupère ce contenu uniquement dans mon dossier musique et vidéo d'illustration. Utilise les clips d'illustration uniquement quand ma phrase évoque une image concrète que mon visage n'apporte pas. Pas plus de trois par vidéo. Jamais pendant l'accroche, et choisis-les d'après leur nom de fichier. Si aucun clip ne convient, n'en utilise pas.
+
+Retour de dooc (2026-12-01) : jamais seulement sa tête avec un texte. Il faut toujours des images, photos, vidéos d'illustration ou des démos pour remplir. Banque vide → le dire en tête du rapport comme un manque bloquant, pas comme un détail. Ensuite, illustrer quand même :
+- photos **CC0** via Openverse (`https://api.openverse.org/v1/images/?q=…&license=cc0&aspect_ratio=tall`, téléchargement par `…/images/<id>/thumb/?full_size=true`, sources notées dans `assets/cc0/credits.md`) ;
+- maquettes « démo » faites en HTML (message vocal, appel, écran de virement, règle à retenir), qui reprennent les mots dits sans rien inventer.
+Viser au moins un tiers du temps illustré, jamais pendant l'accroche, avec de la vidéo nue entre deux éléments. Gabarits : `test-pitch/outils/illus.mjs`.
 
 Dossier : `~/git/video-ia/banque/musique/` et `banque/clips/` (au lieu de son Drive). Bruitages : `banque/sons/`, sinon Openverse en CC0/CC BY via `npx hyperframes media-use resolve --type sfx` (crédits CC BY → rapport). Ne jamais générer de musique sans que dooc l'ait demandé.
 
