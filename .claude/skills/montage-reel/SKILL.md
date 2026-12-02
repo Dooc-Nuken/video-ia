@@ -55,6 +55,8 @@ Comment : skill `hyperframes` (`references/captions.md`). Hors des zones de l'in
 
 > Habille la vidéo en suivant ces règles. Utilise un élément on-screen quand l'information complète ce que je dis et un full-screen seulement quand le visuel est l'information. Une seule idée par écran, des textes courts, compréhensibles en un coup d'œil, qui reprennent ce que je dis sans rien inventer. Ne couvre jamais mon visage, pas de full-screen dans les deux premières secondes ni pendant un moment d'émotion. Laisse toujours un peu de vidéo nue entre deux éléments et n'affiche jamais un élément sous les sous-titres. Respecte strictement la charte graphique ci-jointe.
 
+Retour de dooc (2026-12-02) : quand dooc imite une autre voix (deepfake, faux patron…), cette phrase passe son seul sous une image plein écran (gabarit `vocal` ou `photo`), même dans les 2 premières secondes : exception voulue à la règle ci-dessus. Le plein écran couvre aussi le regard détourné qui suit ; le plan suivant démarre sur son regard caméra.
+
 Pierre Money ajoute : sans règles claires, l'IA en met trop ; écran de fin avec logo si la charte en prévoit un. Comment : blocs `hyperframes-registry`, restylés à la charte.
 
 ## 7. Musique et clips d'illustration
