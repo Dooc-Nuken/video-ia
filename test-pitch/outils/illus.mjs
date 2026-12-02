@@ -4,7 +4,7 @@
 export const CSS = `
       #illus { position: absolute; inset: 0; pointer-events: none; }
       .ill { position: absolute; inset: 0; overflow: hidden; background: #0d0d0f; opacity: 0; }
-      .ill img.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      .ill video.ph, .ill img.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
       .ill .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0) 35%, rgba(0,0,0,0.55) 70%, rgba(0,0,0,0.8) 100%); }
       .ill .card { position: absolute; left: 90px; right: 150px; top: 330px; height: 880px; border-radius: 48px; background: #17171b;
                    border: 3px solid #2a2a30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px;
@@ -55,6 +55,18 @@ export function render(it) {
       js += `      tl.fromTo("#${id}-b", { opacity: 0, y: -30 }, { opacity: 1, y: 0, duration: 0.3, ease: "back.out(1.6)", immediateRender: false }, ${(t0 + 0.3).toFixed(3)});\n`;
       js += waveAnim(`${id}-w`, t0 + 0.5, d - 0.6);
     }
+  } else if (kind === 'clip') {
+    // Clip de la banque de dooc, muet, plein écran (proxy 1080x1920 fait par build.mjs depuis `clip`).
+    // Options : start (s dans le clip), pos (object-position). Clip trop court pour le plan : ralenti (≥ 0,5).
+    const ms = it.start ?? 0;
+    const rate = Math.max(0.5, Math.min(1, (it.clipDur - ms) / d));
+    html = `<video class="clip ph" id="${id}-v" src="${it.src}" muted playsinline data-start="${t0.toFixed(3)}" data-duration="${d.toFixed(3)}" data-media-start="${ms}" data-playback-rate="${+rate.toFixed(3)}" data-track-index="3"${it.pos ? ` style="object-position:${it.pos}"` : ''}></video>`;
+    js += `      tl.fromTo("#${id}-v", { scale: 1.0 }, { scale: 1.06, duration: ${d.toFixed(3)}, ease: "none", immediateRender: false }, ${t0.toFixed(3)});\n`;
+  } else if (kind === 'texte') {
+    // Carte générique : kicker (petit, accent), big, mid (apparaît au mot steps[0] si donné). Reprendre les mots dits.
+    html = `<div class="card" id="${id}-c">${it.kicker ? `<div class="kicker">${it.kicker}</div>` : ''}<div class="big">${it.big}</div>${it.mid ? `<div class="mid" id="${id}-m">${it.mid}</div>` : ''}</div>`;
+    js += `      tl.fromTo("#${id}-c", { scale: 0.92 }, { scale: 1, duration: 0.3, ease: "back.out(1.6)", immediateRender: false }, ${t0.toFixed(3)});\n`;
+    if (it.mid && it.steps) js += `      tl.fromTo("#${id}-m", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.25, ease: "power2.out", immediateRender: false }, ${Math.max(t0 + 0.2, it.at(it.steps[0]) - 0.05).toFixed(3)});\n`;
   } else if (kind === 'voix') {
     html = `<div class="card"><div class="kicker">Voix clonée par IA</div>${wave(`${id}-w`, 24, 220)}<div class="big">30 s de voix</div><div class="mid">5 minutes de travail</div></div>`;
     js += waveAnim(`${id}-w`, t0 + 0.1, d - 0.2);
@@ -79,7 +91,10 @@ export function render(it) {
     js += `      tl.fromTo("#${id}-green", { scale: 1 }, { scale: 1.25, duration: 0.15, yoyo: true, repeat: 1, immediateRender: false }, ${ts[2].toFixed(3)});\n`;
   }
   return {
-    html: `        <div class="clip ill" id="${id}" data-start="${t0.toFixed(3)}" data-duration="${d.toFixed(3)}" data-track-index="2">${html}</div>`,
+    // un <video> timé ne doit pas être dans un élément timé (lint video_nested_in_timed_element) : enveloppe d'un clip non timée
+    html: kind === 'clip'
+      ? `        <div class="ill" id="${id}">${html}</div>`
+      : `        <div class="clip ill" id="${id}" data-start="${t0.toFixed(3)}" data-duration="${d.toFixed(3)}" data-track-index="2">${html}</div>`,
     js: fade + js,
   };
 }

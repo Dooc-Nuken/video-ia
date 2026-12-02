@@ -184,6 +184,20 @@ const grade = JSON.parse(fs.readFileSync(path.join(proj, 'grades.json'), 'utf8')
 const capHtml = groups.map((gg, n) => `        <div class="cap" id="g${n}" data-layout-allow-safe-zone>${gg.map((w, j) => `<span class="w${KW.has(w.text.toUpperCase()) || KW.has(bare(w.text).toUpperCase()) ? ' kw' : ''}" id="g${n}w${j}">${esc(w.text)}</span>`).join(' ')}</div>`).join('\n');
 // Illustrations (config.illus : { from, to, kind, src?, steps? } en index de mots)
 const outOfWord = (i) => toOut(words[i].start);
+// Clips de la banque (kind "clip", champ `clip` = nom de fichier) : proxy muet 1080x1920 dans projet/assets/clips
+const banque = path.resolve(dir, cfg.banque ?? '../../banque/clips');
+for (const x of cfg.illus || []) {
+  if (x.kind !== 'clip') continue;
+  const rel = `assets/clips/${path.parse(x.clip).name}.mp4`;
+  const out = path.join(proj, rel);
+  if (!fs.existsSync(out)) {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(banque, x.clip), '-an', '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30',
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '15', '-movflags', '+faststart', out], { stdio: 'inherit' });
+  }
+  x.src = rel;
+  x.clipDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).toString());
+}
 const illus = (cfg.illus || []).map((x, k) => ILL.render({ ...x, id: `il${k}`, t0: Math.max(0, toOut(words[x.from].start) - 0.1), t1: Math.min(total, toOut(words[x.to].end) + 0.15), at: outOfWord }));
 let js = illus.map((x) => x.js).join('');
 segs.forEach((s) => {
