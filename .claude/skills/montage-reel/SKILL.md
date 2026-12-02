@@ -66,7 +66,7 @@ Retour de dooc (2026-12-01) : jamais seulement sa tête avec un texte. Il faut t
 - maquettes « démo » faites en HTML (message vocal, appel, écran de virement, règle à retenir), qui reprennent les mots dits sans rien inventer.
 Viser au moins un tiers du temps illustré, jamais pendant l'accroche, avec de la vidéo nue entre deux éléments. Gabarits : `test-pitch/outils/illus.mjs`.
 
-Dossier : `~/git/video-ia/banque/musique/` et `banque/clips/` (au lieu de son Drive). Bruitages : `banque/sons/`, sinon Openverse en CC0/CC BY via `npx hyperframes media-use resolve --type sfx` (crédits CC BY → rapport). Ne jamais générer de musique sans que dooc l'ait demandé.
+Dossier : `\\192.168.1.252\video-ia\banque\musique` et `banque\clips` (au lieu de son Drive ; voir « Où vivent les fichiers »). Bruitages : `banque\sons`, sinon Openverse en CC0/CC BY via `npx hyperframes media-use resolve --type sfx` (crédits CC BY → rapport). Ne jamais générer de musique sans que dooc l'ait demandé.
 
 ## 8. Mixage
 
@@ -96,6 +96,17 @@ Dans `<projet>/livrable/` :
 - `sous-titres.srt`, `etalonnage-3-intensites.png`
 - `rapport.md` : coupes faites (horodatage, texte, raison), mots incertains, choix tranchés seul, crédits CC BY
 - Le projet HyperFrames reste modifiable à la main : `npx hyperframes preview`
+
+## Où vivent les fichiers (NAS)
+
+Tout est rangé sur le NAS, partage **`\\192.168.1.252\video-ia`** (lecture/écriture, compte `dooc`, déjà enregistré dans Windows). Le montage et le rendu se font sur le PC (plus puissant) dans un dossier de travail local ; seul le résultat va sur le NAS.
+- `banque/clips`, `banque/musique`, `banque/sons` : la banque (lire ici en priorité, la copie locale `~/git/video-ia/banque/` peut être en retard).
+- `ecrans/` : enregistrements OBS de dooc (à lire comme démos).
+- `projets/<série>/<prise>/` : projet HyperFrames + `config.json` + rush, sans fichiers temporaires (`.plans`, `.morceaux`, `rendu.mp4`).
+- `livrables/<série>-<prise>/` : le livrable complet.
+- Rushes du tel : `\\192.168.1.252\rushes` et `\\192.168.1.252\montages\<projet>` (lecture seule, ne rien changer dans Immich).
+
+Dernière étape, après le contrôle : `node test-pitch/outils/publier.mjs <prise>`. Le script copie `livrable/` sur le NAS et envoie `video.mp4` dans l'album Immich **« Montages finis »**, avec la légende en description. dooc partage ensuite depuis l'appli Immich, PC éteint, par un lien public (`photos.example.com`). Puis copier le projet sur le NAS. Chemins Git Bash : écrire `//192.168.1.252/video-ia/...` ; pas de `robocopy` avec `\\` (Git Bash le réécrit en `C:\192.168.1.252`).
 
 ## Charte (une fois, à part)
 
