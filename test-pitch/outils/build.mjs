@@ -212,6 +212,9 @@ groups.forEach((gg, n) => {
   gg.forEach((w, j) => { js += `      tl.fromTo("#g${n}w${j}", { opacity: 0, y: 14, scale: 0.9 }, { opacity: 1, y: 0, scale: 1, duration: 0.12, ease: "back.out(2)", immediateRender: false }, ${Math.max(gg.start, w.start - 0.03).toFixed(3)});\n`; });
   js += `      tl.set("#g${n}", { opacity: 0, visibility: "hidden" }, ${gg.end.toFixed(3)});\n`;
 });
+// Recadrage de base (config.recentre = position x du visage dans le rush, en %) : on décale l'image pour
+// ramener le visage au centre, avec le zoom juste nécessaire pour ne pas montrer de bord noir.
+const cadre = cfg.recentre ? (() => { const dx = Math.round((50 - cfg.recentre) / 100 * 1080); return { dx, s: +(1 + Math.abs(dx) / 540).toFixed(3) }; })() : null;
 const html = `<!doctype html>
 <html lang="fr" data-resolution="portrait">
   <head>
@@ -236,10 +239,12 @@ ${ILL.CSS}    </style>
   </head>
   <body>
     <div id="root" data-composition-id="main" data-start="0" data-duration="${total}" data-width="1080" data-height="1920" data-fps="30">
-      <div id="cam">
+      <div id="cam">${cadre ? `
+        <div id="cadre" style="position: absolute; inset: 0; transform: translateX(${cadre.dx}px) scale(${cadre.s})">` : ''}
         <video id="a-roll" class="clip" src="montage.mp4" playsinline data-start="0" data-duration="${total}" data-track-index="0" data-has-audio="true"
           data-color-grading='${JSON.stringify(grade)}'
-          style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover"></video>
+          style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover"></video>${cadre ? `
+        </div>` : ''}
       </div>
       <div id="illus">
 ${illus.map((x) => x.html).join('\n')}
