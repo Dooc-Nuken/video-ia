@@ -92,4 +92,4 @@ http.createServer((req, res) => {
     if ((m = p.match(/^\/media\/(clips|ecrans)\/([^/]+)$/))) return sendFile(req, res, path.join(m[1] === 'clips' ? BANQUE : ECRANS, path.basename(m[2])));
     res.writeHead(404); res.end('introuvable');
   } catch (e) { json(res, { erreur: String(e.message || e) }, 500); }
-}).listen(PORT, '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));
+}).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));

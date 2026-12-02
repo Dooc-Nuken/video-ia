@@ -47,8 +47,15 @@ const $=s=>document.querySelector(s);
 const fmt=t=>{const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(1).padStart(4,'0')};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let P=null;
-const key=()=>'notes:'+P.name;
+// Notes rangées par index du premier mot de la phrase (stable si le regroupement en phrases change).
+const key=()=>'notes-mot:'+P.name;
 const notes=()=>JSON.parse(localStorage.getItem(key())||'{}');
+const noteDe=(p,N)=>Object.keys(N).filter(i=>i>=p.a&&i<=p.b).sort((x,y)=>x-y).map(i=>N[i]).join(' / ');
+function migre(){ // ancien format : clé = numéro de phrase
+  const vieux=localStorage.getItem('notes:'+P.name);if(!vieux)return;
+  const N=notes();for(const [k,v] of Object.entries(JSON.parse(vieux))){const p=P.phrases[k];if(p&&!N[p.a])N[p.a]=v}
+  localStorage.setItem(key(),JSON.stringify(N));localStorage.removeItem('notes:'+P.name);
+}
 async function init(){
   const l=await (await fetch('/api/prises')).json();
   $('#sel').innerHTML=l.map(p=>`<option value="${p.name}">${p.name} — ${esc(p.titre)} (${p.dureeMontee??'?'} s)</option>`).join('');
@@ -63,6 +70,7 @@ async function init(){
 }
 async function charge(n){
   P=await (await fetch('/api/prise/'+n)).json();
+  migre();
   $('#info').textContent=`${P.phrases.length} phrases`;
   $('#vr').src=P.hasRendu?`/media/prise/${n}/rendu`:'';$('#vb').src=P.hasRush?`/media/prise/${n}/rush`:'';
   rend();
@@ -70,14 +78,14 @@ async function charge(n){
 function rend(){
   const N=notes(),only=$('#seulNotes').checked;
   $('#liste').innerHTML=P.phrases.map((p,k)=>{
-    if(only&&!N[k])return'';
+    const note=noteDe(p,N);if(only&&!note)return'';
     const ill=p.illus.length?`<span class="badge">illus : ${esc(p.illus.join(', '))}</span>`:'';
     return `<div class="ph ${p.etat}" data-k="${k}">
       <span class="t" title="dans le rush">${fmt(p.rush)}<br><small>rush</small></span>
       <span class="t" title="dans la vidéo montée">${p.out==null?'—':fmt(p.out)}<br><small>montée</small></span>
       <span class="txt">${p.words.map(w=>`<span class="w${w.cut?' cut':''}">${esc(w.t)}</span>`).join(' ')}
         <span class="badge e">${p.etat}</span>${ill}${p.raison?`<span class="raison">${esc(p.raison)}</span>`:''}</span>
-      <textarea placeholder="note…" data-k="${k}">${esc(N[k]||'')}</textarea></div>`}).join('');
+      <textarea placeholder="note…" data-k="${k}">${esc(note)}</textarea></div>`}).join('');
 }
 $('#liste').addEventListener('click',e=>{
   if(e.target.tagName==='TEXTAREA')return;
@@ -89,17 +97,18 @@ $('#liste').addEventListener('click',e=>{
 });
 $('#liste').addEventListener('input',e=>{
   if(e.target.tagName!=='TEXTAREA')return;
-  const N=notes();const v=e.target.value.trim();v?N[e.target.dataset.k]=v:delete N[e.target.dataset.k];
+  const p=P.phrases[e.target.dataset.k],N=notes(),v=e.target.value.trim();
+  for(const i of Object.keys(N))if(i>=p.a&&i<=p.b)delete N[i];
+  if(v)N[p.a]=v;
   localStorage.setItem(key(),JSON.stringify(N));
 });
 $('#seulNotes').onchange=rend;
 $('#copier').onclick=async()=>{
   const N=notes();
-  const lignes=Object.keys(N).map(Number).sort((a,b)=>a-b).map(k=>{
-    const p=P.phrases[k];
+  const lignes=P.phrases.filter(p=>noteDe(p,N)).map(p=>{
     const t=p.out!=null?`${fmt(p.out)} (montée)`:`${fmt(p.rush)} (rush, coupée)`;
     const ex=p.texte.length>40?p.texte.slice(0,40)+'…':p.texte;
-    return `${t} « ${ex} » mots ${p.a}-${p.b} : ${N[k].replace(/\s*\n\s*/g,' ')}`});
+    return `${t} « ${ex} » mots ${p.a}-${p.b} : ${noteDe(p,N).replace(/\s*\n\s*/g,' ')}`});
   const txt=lignes.length?`${P.name} :\n`+lignes.join('\n'):'';
   $('#sortie').value=txt||'Aucune note.';
   if(txt){try{await navigator.clipboard.writeText(txt);$('#ok').textContent='copié ✔'}catch{$('#sortie').select();$('#ok').textContent='sélectionné, Ctrl+C'}}
