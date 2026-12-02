@@ -198,7 +198,10 @@ for (const x of cfg.illus || []) {
   x.src = rel;
   x.clipDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).toString());
 }
-const illus = (cfg.illus || []).map((x, k) => ILL.render({ ...x, id: `il${k}`, t0: Math.max(0, toOut(words[x.from].start) - 0.1), t1: Math.min(total, toOut(words[x.to].end) + 0.15), at: outOfWord }));
+const spans = (cfg.illus || []).map((x) => ({ t0: Math.max(0, toOut(words[x.from].start) - 0.1), t1: Math.min(total, toOut(words[x.to].end) + 0.15) }));
+// Deux inserts à moins de 0,5 s : le premier dure jusqu'au fondu du second (pas de visage qui clignote entre deux)
+spans.forEach((s, k) => { const n = spans[k + 1]; if (n && n.t0 - s.t1 < 0.5) s.t1 = Math.min(total, n.t0 + 0.3); });
+const illus = (cfg.illus || []).map((x, k) => ILL.render({ ...x, id: `il${k}`, ...spans[k], at: outOfWord }));
 let js = illus.map((x) => x.js).join('');
 segs.forEach((s) => {
   if (s.dur > 4) js += `      tl.fromTo("#cam", { scale: ${s.scale} }, { scale: ${+(s.scale * 1.04).toFixed(3)}, duration: ${s.dur}, ease: "none", immediateRender: false }, ${s.outStart});\n`;
