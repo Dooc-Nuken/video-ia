@@ -32,6 +32,8 @@ Comment : `node .claude/skills/media-use/scripts/transcript-cut.mjs --plan …` 
 
 Retour de dooc (2026-12-01) : couper chaque plan plus court, dès la fin du dernier mot. Quand dooc lit son texte, il regarde à droite en fin de ligne : ce regard ne doit jamais rester à l'écran. Une phrase sans sens à l'écoute se retire ou se signale « à retourner » dans le rapport.
 
+Retour de dooc (2026-12-02, vidéo de présentation) : quand dooc demande une durée (« ~2 min »), garder seulement les points forts, et là seulement couper des phrases propres. Couper d'abord les explications (« ce qu'est tel truc », le fonctionnement d'une épreuve) et la plupart du passé ; garder l'accroche et mettre en avant « ce que je fais / ce que vous allez voir ici ». Finir sur un appel à la suite (« partie 2 ») s'il l'a dit ; sinon finir sur la phrase la plus forte et écrire en tête du rapport qu'il faut tourner une phrase de fin. Lire le rush en phrases numérotées (`node test-pitch/outils/phrases.mjs projet/transcript.json` → `phrases.txt`), jamais le JSON brut.
+
 Retour de dooc (2026-12-01) : une phrase laissée en plan est un raté, pas une phrase propre. Quand dooc se plante ou sent une erreur, il s'arrête en pleine phrase puis redit la phrase ou passe à autre chose : couper le bout inachevé, garder la reprise.
 
 ## 3. Rythme
@@ -66,7 +68,9 @@ Pierre Money ajoute : sans règles claires, l'IA en met trop ; écran de fin ave
 Retour de dooc (2026-12-01) : jamais seulement sa tête avec un texte. Il faut toujours des images, photos, vidéos d'illustration ou des démos pour remplir. Banque vide → le dire en tête du rapport comme un manque bloquant, pas comme un détail. Ensuite, illustrer quand même :
 - photos **CC0** via Openverse (`https://api.openverse.org/v1/images/?q=…&license=cc0&aspect_ratio=tall`, téléchargement par `…/images/<id>/thumb/?full_size=true`, sources notées dans `assets/cc0/credits.md`) ;
 - maquettes « démo » faites en HTML (message vocal, appel, écran de virement, règle à retenir), qui reprennent les mots dits sans rien inventer.
-Viser au moins un tiers du temps illustré, jamais pendant l'accroche, avec de la vidéo nue entre deux éléments. Gabarits : `test-pitch/outils/illus.mjs`.
+Viser au moins un tiers du temps illustré, jamais pendant l'accroche, avec de la vidéo nue entre deux éléments. Gabarits : `test-pitch/outils/illus.mjs` (`photo`, `texte` = carte kicker/gros titre/ligne, `clip` = clip de la banque muet plein écran ; `build.mjs` en fait un proxy 1080×1920 dans `projet/assets/clips`, ralenti si le clip est plus court que le plan). Photos CC0 Wikimedia : si `thumb/?full_size=true` renvoie 400, télécharger `https://commons.wikimedia.org/wiki/Special:FilePath/<fichier>?width=1600` (User-Agent générique ; convertit aussi les .tif).
+
+Retour de dooc (2026-12-02) : la limite de trois clips saute quand dooc le dit (« partout où ça colle ») ; les autres règles restent (jamais pendant l'accroche, choisis d'après le nom de fichier, vidéo nue entre deux éléments, clips toujours muets). Les clips de la banque sont filmés au téléphone en vertical (métadonnée de rotation : ffprobe annonce 3840×2160). Nom de fichier vague (« sans-description ») : une seule planche contact (3 images par clip). Économie : au plus 2 planches contact par montage, pas d'image par image.
 
 Dossier : `\\192.168.1.252\video-ia\banque\musique` et `banque\clips` (au lieu de son Drive ; voir « Où vivent les fichiers »). Bruitages : `banque\sons`, sinon Openverse en CC0/CC BY via `npx hyperframes media-use resolve --type sfx` (crédits CC BY → rapport). Ne jamais générer de musique sans que dooc l'ait demandé.
 
