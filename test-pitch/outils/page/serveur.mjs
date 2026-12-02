@@ -1,0 +1,95 @@
+// Page locale de relecture d'un montage : node test-pitch/outils/page/serveur.mjs  puis http://localhost:8765
+// Lecture seule : ne modifie ni config.json ni les livrables. Les notes restent dans le navigateur (localStorage).
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..', '..');                       // test-pitch/
+const BANQUE = process.env.BANQUE || '//192.168.1.252/video-ia/banque/clips';
+const ECRANS = process.env.ECRANS || '//192.168.1.252/video-ia/ecrans';
+const PORT = +(process.env.PORT || 8765);
+const MIME = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8', '.json': 'application/json; charset=utf-8' };
+
+const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+const exists = (p) => { try { return fs.existsSync(p); } catch { return false; } };
+const prises = () => fs.readdirSync(root).filter((d) => /^prise-/.test(d) && exists(path.join(root, d, 'config.json'))).sort();
+const safeName = (n) => /^prise-[\w-]+$/.test(n) ? n : null;
+
+// Regroupe les mots en phrases (pause > 0,6 s, comme outils/phrases.mjs) et croise avec config.cuts / segments.json.
+function analyse(name) {
+  const dir = path.join(root, name);
+  const cfg = readJson(path.join(dir, 'config.json'));
+  const words = readJson(path.join(dir, 'projet', 'transcript.json'));
+  const segFile = path.join(dir, 'projet', 'segments.json');
+  const segs = exists(segFile) ? readJson(segFile).segs : [];
+  const removed = new Set();
+  for (const [a, b] of cfg.cuts || []) for (let i = a; i <= b; i++) removed.add(i);
+  const fixes = cfg.fixes || {};
+  const toOut = (i) => { const s = segs.find((x) => i >= x.first && i <= x.last); return s ? +(s.outStart + Math.max(0, words[i].start - s.srcStart)).toFixed(2) : null; };
+  const why = (i) => (cfg.cuts || []).find(([a, b]) => i >= a && i <= b)?.[2] || '';
+  const illus = (cfg.illus || []).map((x) => ({ from: x.from, to: x.to, kind: x.kind, src: x.src || '' }));
+  const phrases = [];
+  let cur = null;
+  words.forEach((w, i) => {
+    if (!cur || w.start - words[i - 1].end > 0.6 || /[.?!…]$/.test(fixes[i - 1] ?? words[i - 1].text)) { cur = { a: i, b: i, rush: +w.start.toFixed(2), words: [] }; phrases.push(cur); }
+    cur.b = i;
+    cur.words.push({ i, t: fixes[i] ?? w.text, cut: removed.has(i) });
+  });
+  for (const p of phrases) {
+    const n = p.words.filter((w) => w.cut).length;
+    p.etat = n === 0 ? 'gardée' : n === p.words.length ? 'coupée' : 'partielle';
+    const firstKept = p.words.find((w) => !w.cut);
+    p.out = firstKept ? toOut(firstKept.i) : null;
+    p.raison = p.etat === 'gardée' ? '' : why(p.words.find((w) => w.cut).i);
+    p.illus = illus.filter((x) => x.from <= p.b && x.to >= p.a).map((x) => x.kind + (x.src ? ' ' + path.basename(x.src) : ''));
+    p.texte = p.words.map((w) => w.t).join(' ');
+  }
+  const dur = segs.length ? +(segs.at(-1).outStart + segs.at(-1).dur).toFixed(1) : null;
+  return {
+    name, titre: cfg.titre || name, rush: cfg.rush, dureeMontee: dur,
+    hasRendu: exists(path.join(dir, 'livrable', 'video.mp4')),
+    hasRush: exists(path.join(dir, 'projet', cfg.rush || '')),
+    phrases,
+  };
+}
+
+const listDir = (d) => { try { return fs.readdirSync(d).filter((f) => MIME[path.extname(f).toLowerCase()] && !/^(desktop\.ini|thumbs\.db)$/i.test(f)).sort(); } catch { return null; } };
+
+function sendFile(req, res, file) {
+  let st;
+  try { st = fs.statSync(file); if (!st.isFile()) throw 0; } catch { res.writeHead(404); return res.end('introuvable'); }
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (m) {
+    const s = m[1] ? +m[1] : Math.max(0, st.size - +m[2]);
+    const e = m[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1;
+    res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${s}-${e}/${st.size}`, 'Content-Length': e - s + 1 });
+    fs.createReadStream(file, { start: s, end: e }).on('error', () => res.destroy()).pipe(res);
+  } else {
+    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size });
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  }
+}
+
+const json = (res, o, code = 200) => { res.writeHead(code, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+
+http.createServer((req, res) => {
+  try {
+    const u = new URL(req.url, 'http://x');
+    const p = decodeURIComponent(u.pathname);
+    let m;
+    if (p === '/') return sendFile(req, res, path.join(here, 'index.html'));
+    if (p === '/api/prises') return json(res, prises().map((n) => { const a = analyse(n); return { name: n, titre: a.titre, dureeMontee: a.dureeMontee, phrases: a.phrases.length }; }));
+    if ((m = p.match(/^\/api\/prise\/([^/]+)$/))) { const n = safeName(m[1]); return n && prises().includes(n) ? json(res, analyse(n)) : json(res, { erreur: 'prise inconnue' }, 404); }
+    if (p === '/api/banque') return json(res, { clips: listDir(BANQUE), ecrans: listDir(ECRANS) });
+    if ((m = p.match(/^\/media\/prise\/([^/]+)\/(rush|rendu)$/))) {
+      const n = safeName(m[1]); if (!n) return json(res, {}, 404);
+      const dir = path.join(root, n);
+      return sendFile(req, res, m[2] === 'rendu' ? path.join(dir, 'livrable', 'video.mp4') : path.join(dir, 'projet', readJson(path.join(dir, 'config.json')).rush));
+    }
+    if ((m = p.match(/^\/media\/(clips|ecrans)\/([^/]+)$/))) return sendFile(req, res, path.join(m[1] === 'clips' ? BANQUE : ECRANS, path.basename(m[2])));
+    res.writeHead(404); res.end('introuvable');
+  } catch (e) { json(res, { erreur: String(e.message || e) }, 500); }
+}).listen(PORT, '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));

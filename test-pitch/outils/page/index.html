@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Relecture montage</title>
+<style>
+body{font:14px system-ui,sans-serif;margin:0;background:#16181c;color:#e8e8e8}
+header{padding:8px 14px;background:#222;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+select,button,textarea,input{font:inherit;background:#2c2f36;color:#eee;border:1px solid #444;border-radius:4px;padding:4px 8px}
+button{cursor:pointer}button:hover{background:#3a3e48}
+#main{display:flex;gap:14px;padding:14px;align-items:flex-start}
+#players{position:sticky;top:8px;width:420px;flex:none}
+#players video{width:100%;max-height:44vh;background:#000;margin-bottom:6px}
+#players small{color:#999}
+#liste{flex:1;min-width:0}
+.ph{display:grid;grid-template-columns:70px 70px 1fr 220px;gap:8px;padding:6px;border-bottom:1px solid #2a2d33;align-items:start;cursor:pointer}
+.ph:hover{background:#1f2227}.ph.actif{background:#26303f}
+.t{font-variant-numeric:tabular-nums;color:#9ab}
+.coupée .txt{color:#777;text-decoration:line-through}.partielle .txt{color:#e0b060}
+.w.cut{color:#777;text-decoration:line-through}
+.badge{font-size:11px;padding:1px 6px;border-radius:8px;margin-left:6px;background:#335;color:#9cf}
+.coupée .badge.e{background:#522;color:#f99}.gardée .badge.e{background:#253;color:#9d9}
+.raison{display:block;color:#888;font-size:12px}
+.ph textarea{width:100%;box-sizing:border-box;height:34px;resize:vertical}
+details{margin:14px;background:#1d2025;border-radius:6px;padding:8px}
+summary{cursor:pointer;font-weight:bold}
+.banque{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.banque figure{margin:0;width:200px;font-size:12px;word-break:break-all}
+.banque video,.banque img{width:200px;height:120px;object-fit:contain;background:#000}
+#sortie{width:calc(100% - 28px);margin:0 14px 14px;height:110px;box-sizing:border-box}
+</style></head><body>
+<header>
+  <b>Relecture</b><select id="sel"></select><span id="info"></span>
+  <button id="copier">Copier les consignes</button><span id="ok"></span>
+  <label><input type="checkbox" id="seulNotes"> seulement les phrases notées</label>
+</header>
+<div id="main">
+  <div id="players">
+    <div><small>Vidéo montée</small><video id="vr" controls preload="metadata"></video></div>
+    <div><small>Rush brut</small><video id="vb" controls preload="metadata"></video></div>
+    <small>Clic sur une phrase = saut dans le montage (si gardée) et dans le rush.</small>
+  </div>
+  <div id="liste"></div>
+</div>
+<textarea id="sortie" placeholder="Les consignes copiées apparaissent ici." readonly></textarea>
+<details><summary>Banque de clips (<span id="nc">…</span>)</summary><div class="banque" id="clips"></div></details>
+<details><summary>Écrans OBS (<span id="ne">…</span>)</summary><div class="banque" id="ecrans"></div></details>
+<script>
+const $=s=>document.querySelector(s);
+const fmt=t=>{const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(1).padStart(4,'0')};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let P=null;
+const key=()=>'notes:'+P.name;
+const notes=()=>JSON.parse(localStorage.getItem(key())||'{}');
+async function init(){
+  const l=await (await fetch('/api/prises')).json();
+  $('#sel').innerHTML=l.map(p=>`<option value="${p.name}">${p.name} — ${esc(p.titre)} (${p.dureeMontee??'?'} s)</option>`).join('');
+  $('#sel').onchange=()=>charge($('#sel').value);
+  charge(l[0].name);
+  const b=await (await fetch('/api/banque')).json();
+  const fig=(d,f)=>{const u=`/media/${d}/${encodeURIComponent(f)}`;const img=/\.(jpe?g|png|gif)$/i.test(f);
+    return `<figure>${img?`<img loading="lazy" src="${u}">`:`<video controls preload="none" src="${u}"></video>`}${esc(f.replace(/\.[^.]+$/,''))}</figure>`};
+  for(const [k,d,n] of [['clips','clips','#nc'],['ecrans','ecrans','#ne']]){
+    $('#'+k).innerHTML=b[k]?b[k].map(f=>fig(d,f)).join(''):'<i>dossier inaccessible (NAS éteint ?)</i>';
+    $(n).textContent=b[k]?b[k].length:'inaccessible';}
+}
+async function charge(n){
+  P=await (await fetch('/api/prise/'+n)).json();
+  $('#info').textContent=`${P.phrases.length} phrases`;
+  $('#vr').src=P.hasRendu?`/media/prise/${n}/rendu`:'';$('#vb').src=P.hasRush?`/media/prise/${n}/rush`:'';
+  rend();
+}
+function rend(){
+  const N=notes(),only=$('#seulNotes').checked;
+  $('#liste').innerHTML=P.phrases.map((p,k)=>{
+    if(only&&!N[k])return'';
+    const ill=p.illus.length?`<span class="badge">illus : ${esc(p.illus.join(', '))}</span>`:'';
+    return `<div class="ph ${p.etat}" data-k="${k}">
+      <span class="t" title="dans le rush">${fmt(p.rush)}<br><small>rush</small></span>
+      <span class="t" title="dans la vidéo montée">${p.out==null?'—':fmt(p.out)}<br><small>montée</small></span>
+      <span class="txt">${p.words.map(w=>`<span class="w${w.cut?' cut':''}">${esc(w.t)}</span>`).join(' ')}
+        <span class="badge e">${p.etat}</span>${ill}${p.raison?`<span class="raison">${esc(p.raison)}</span>`:''}</span>
+      <textarea placeholder="note…" data-k="${k}">${esc(N[k]||'')}</textarea></div>`}).join('');
+}
+$('#liste').addEventListener('click',e=>{
+  if(e.target.tagName==='TEXTAREA')return;
+  const d=e.target.closest('.ph');if(!d)return;
+  const p=P.phrases[d.dataset.k];
+  document.querySelectorAll('.actif').forEach(x=>x.classList.remove('actif'));d.classList.add('actif');
+  $('#vb').currentTime=Math.max(0,p.rush-0.2);$('#vb').play();
+  if(p.out!=null){$('#vr').currentTime=Math.max(0,p.out-0.1);$('#vr').play()}else $('#vr').pause();
+});
+$('#liste').addEventListener('input',e=>{
+  if(e.target.tagName!=='TEXTAREA')return;
+  const N=notes();const v=e.target.value.trim();v?N[e.target.dataset.k]=v:delete N[e.target.dataset.k];
+  localStorage.setItem(key(),JSON.stringify(N));
+});
+$('#seulNotes').onchange=rend;
+$('#copier').onclick=async()=>{
+  const N=notes();
+  const lignes=Object.keys(N).map(Number).sort((a,b)=>a-b).map(k=>{
+    const p=P.phrases[k];
+    const t=p.out!=null?`${fmt(p.out)} (montée)`:`${fmt(p.rush)} (rush, coupée)`;
+    const ex=p.texte.length>40?p.texte.slice(0,40)+'…':p.texte;
+    return `${t} « ${ex} » mots ${p.a}-${p.b} : ${N[k].replace(/\s*\n\s*/g,' ')}`});
+  const txt=lignes.length?`${P.name} :\n`+lignes.join('\n'):'';
+  $('#sortie').value=txt||'Aucune note.';
+  if(txt){try{await navigator.clipboard.writeText(txt);$('#ok').textContent='copié ✔'}catch{$('#sortie').select();$('#ok').textContent='sélectionné, Ctrl+C'}}
+  else $('#ok').textContent='';
+};
+init();
+</script></body></html>
