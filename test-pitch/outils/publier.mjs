@@ -24,7 +24,8 @@ console.log(`NAS : ${dest}`);
 
 // 1 bis. Copie du projet (sans livrable ni fichiers temporaires) dans projets/<série>/<prise>, pour la page de relecture du NAS.
 // Fichier déjà présent avec même taille et date : pas recopié (le rush fait plusieurs Go).
-const SKIP = new Set(['.plans', '.morceaux', '.controle', 'livrable', 'cand', 'rendu.mp4', 'montage.mp4', 'node_modules']);
+// projet/montage.fcproj (FilmCraft) part avec : ses chemins sont relatifs, il s'ouvre depuis le NAS avec le rush à côté.
+const SKIP = new Set(['.plans', '.morceaux', '.controle', '.filmcraft', 'livrable', 'cand', 'rendu.mp4', 'montage.mp4', 'node_modules']);
 const projDest = path.join(NAS, 'projets', path.basename(path.dirname(dir)), path.basename(dir));
 let copies = 0;
 const sync = (src, dst) => {
@@ -40,6 +41,7 @@ const sync = (src, dst) => {
 };
 sync(dir, projDest);
 console.log(`Projet : ${projDest} (${copies} fichier(s) copié(s))`);
+if (fs.existsSync(path.join(dir, 'projet', 'montage.fcproj'))) console.log(`FilmCraft : ${path.join(projDest, 'projet', 'montage.fcproj')}`);
 
 // 2. Envoi dans Immich
 const key = fs.readFileSync(path.join(os.homedir(), '.config/immich/api-key'), 'utf8').trim();

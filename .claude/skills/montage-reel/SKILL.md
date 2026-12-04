@@ -103,6 +103,8 @@ Dans `<projet>/livrable/` :
 - `rapport.md` : coupes faites (horodatage, texte, raison), mots incertains, choix tranchés seul, crédits CC BY
 - Le projet HyperFrames reste modifiable à la main : `npx hyperframes preview`
 
+Dans `<projet>/projet/` : **`montage.fcproj`**, le projet **FilmCraft** pour les dernières retouches à la main (dooc l'ouvre dans FilmCraft, installé sur le PC). `build.mjs` le construit à chaque passage via `filmcraft-cli` (`test-pitch/outils/fcproj.mjs` ; `--no-filmcraft` pour s'en passer) : V1 rush coupé avec cadrage et zoom lent, V2 calque d'effets « Étalonnage » (intensité moyenne de `grades.json`), V3 clips de la banque, V4 `habillage.mov` (photos et cartes rendues par HyperFrames sur fond transparent depuis `habillage.html`, ~5 min, refait seulement si l'habillage change), C1 sous-titres éditables en majuscules (sans l'animation mot à mot ni les mots-clés en jaune), A1 voix avec passe-haut, égaliseur et de-esser en effets de piste. Chemins relatifs : le projet s'ouvre aussi depuis la copie du NAS. Sous-titres en Montserrat Black si la police est installée sur le PC, sinon Inter Bold. Export depuis FilmCraft : Fichier ▸ Exporter ▸ Média, volume −14 LUFS (`file.exportMedia` avec `loudnessLufs: -14`). La vidéo livrée reste celle de HyperFrames ; si dooc retouche dans FilmCraft, c'est son export qui devient la vidéo finale.
+
 ## Où vivent les fichiers (NAS)
 
 Tout est rangé sur le NAS, partage **`\\192.168.1.252\video-ia`** (lecture/écriture, compte `dooc`, déjà enregistré dans Windows). Le montage et le rendu se font sur le PC (plus puissant) dans un dossier de travail local ; seul le résultat va sur le NAS.

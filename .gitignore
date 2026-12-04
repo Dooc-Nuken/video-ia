@@ -10,6 +10,9 @@ test-pitch/_candidats/
 test-pitch/**/.plans/
 test-pitch/**/.morceaux/
 test-pitch/**/.controle/
+test-pitch/**/.filmcraft/
+test-pitch/**/habillage.mov
+test-pitch/**/.*.fcproj.lock
 test-pitch/**/*.mkv
 test-pitch/**/assets/cc0/cand/
 test-pitch/prise1-174933/

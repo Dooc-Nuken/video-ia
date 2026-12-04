@@ -1,0 +1,146 @@
+// Projet FilmCraft d'une prise (projet/montage.fcproj), pour les dernières retouches à la main.
+// Appelé par build.mjs ; construit le projet avec filmcraft-cli (sans fenêtre), en trois passes :
+// A. séquence + médias importés, B. plans posés, C. effets (cadrage, étalonnage, voix, sous-titres).
+//
+// Pistes : V1 rush coupé (cadrage + zoom lent par plan), V2 calque d'effets « Étalonnage » (tout le rush),
+// V3 clips de la banque, V4 habillage (photos, cartes : rendu HyperFrames transparent), C1 sous-titres
+// (texte éditable, sans l'animation mot à mot), A1 voix (passe-haut, égaliseur, de-esser en effets de piste).
+// Le projet vit dans projet/ : chemins relatifs, il s'ouvre aussi depuis la copie du NAS.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const TPS = 254016000000; // ticks FilmCraft par seconde
+const FPS = 30;
+const tk = (sec) => Math.round(sec * TPS);
+const frame = (sec) => Math.round(sec * FPS);
+const fk = (f) => f * (TPS / FPS); // image → ticks (exact)
+
+export const CLI = process.env.FILMCRAFT_CLI || 'C:/Program Files/ArtCraft/FilmCraft/filmcraft-cli.exe';
+
+// Lance une passe : renvoie le résultat de chaque ligne, s'arrête à la première erreur.
+function run(args, lines, tmp, label) {
+  const f = path.join(tmp, `${label}.jsonl`);
+  fs.writeFileSync(f, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const r = spawnSync(CLI, [...args, '--compact', 'run', f], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const out = r.stdout.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
+  const bad = out.find((o) => o.ok === false);
+  if (r.status !== 0 || bad) throw new Error(`filmcraft-cli (${label}) : ${bad ? JSON.stringify(bad) : r.stderr || r.status}`);
+  return out.map((o) => o.result);
+}
+const inspect = (fcproj, what) => JSON.parse(spawnSync(CLI, ['--project', fcproj, '--compact', 'inspect', what], { encoding: 'utf8', maxBuffer: 1 << 28 }).stdout);
+
+// Étalonnage HyperFrames (grades.json) → paramètres du Color Grading FilmCraft (même échelle que Premiere).
+function lumetri(grading) {
+  const k = grading.intensity ?? 1, a = grading.adjust || {}, w = grading.wheels || {};
+  const p = {};
+  if (a.exposure) p.exposure = a.exposure * k;
+  for (const n of ['contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temperature', 'tint', 'vibrance']) if (a[n]) p[n] = a[n] * 100 * k;
+  if (a.saturation) p.saturation = 100 * (1 + a.saturation * k);
+  const wheel = (x) => [x.amount * k * Math.cos((x.hue * Math.PI) / 180), x.amount * k * Math.sin((x.hue * Math.PI) / 180)];
+  for (const n of ['shadows', 'midtones', 'highlights']) if (w[n]?.amount) { p[`wheel_${n}`] = wheel(w[n]); if (w[n].level) p[`wheel_${n}_l`] = w[n].level * 100 * k; }
+  if (grading.details?.vignette) p.vignette_amount = -grading.details.vignette * 3 * k;
+  return p;
+}
+
+// Cadrage d'un plan (build.mjs : #cam scale k autour de l'origine o, #cadre décalé de dx et zoomé de s autour du centre)
+// → Motion FilmCraft : échelle K = k·s, position du centre P = o + k·(centre + dx − o).
+function motion(k, cadre, origin) {
+  const [ox, oy] = origin.split(/\s+/).map((v, i) => (parseFloat(v) / 100) * (i ? 1920 : 1080));
+  const dx = cadre?.dx ?? 0, s = cadre?.s ?? 1;
+  return { scale: +(k * s * 100).toFixed(3), position: [+(ox + k * (540 + dx - ox)).toFixed(2), +(oy + k * (960 - oy)).toFixed(2)] };
+}
+
+/**
+ * @param o.proj dossier projet/ de la prise   @param o.segs plans (srcStart, dur, outStart, scale)
+ * @param o.total durée du montage (s)          @param o.groups blocs de sous-titres (start, end, mots)
+ * @param o.clips clips de la banque [{src, t0, t1, start, rate}]   @param o.habillage chemin du .mov transparent ou null
+ */
+export function build(o) {
+  const { proj, cfg, segs, total, groups, clips, habillage, grading, cadre } = o;
+  const fcproj = path.join(proj, 'montage.fcproj');
+  const tmp = path.join(proj, '.filmcraft');
+  fs.mkdirSync(tmp, { recursive: true });
+  for (const f of [fcproj, path.join(proj, '.montage.fcproj.lock')]) if (fs.existsSync(f)) fs.rmSync(f);
+  const rush = path.join(proj, cfg.rush);
+  const clipFiles = [...new Set(clips.map((c) => path.join(proj, c.src)))];
+
+  // ---------- A. séquence, calque d'étalonnage, médias ----------
+  run(['--save-as', fcproj], [
+    { id: 'file.newSequence', params: { name: cfg.titre, width: 1080, height: 1920, fps: FPS, sampleRate: 48000, video: 4, audio: 1 } },
+    { id: 'file.newAdjustmentLayer', params: { seconds: total } },
+    { id: 'file.import', params: { paths: [rush, ...clipFiles, ...(habillage ? [habillage] : [])] } },
+  ], tmp, 'a-medias');
+  const items = inspect(fcproj, 'project').root.children;
+  const item = (file) => {
+    const it = items.find((x) => x.name === path.basename(file));
+    if (!it) throw new Error(`FilmCraft : ${path.basename(file)} pas importé`);
+    return it.item;
+  };
+  const adj = items.find((x) => /adjust/i.test(x.type) || /adjust|effets/i.test(x.name));
+  if (!adj) throw new Error('FilmCraft : calque d\'effets introuvable');
+
+  // ---------- B. plans ----------
+  // Bornes en images entières, chaque plan finit où le suivant commence (pas de chevauchement).
+  const bounds = segs.map((s) => frame(s.outStart)).concat(frame(total));
+  const B = [];
+  segs.forEach((s, n) => B.push({ id: 'timeline.place', params: { item: item(rush), track: 'V1', audioTrack: 'A1', time: fk(bounds[n]), sourceIn: tk(s.srcStart), duration: fk(bounds[n + 1] - bounds[n]) } }));
+  B.push({ id: 'timeline.place', params: { item: adj.item, track: 'V2', time: 0, duration: fk(frame(total)), audio: false } });
+  for (const c of clips) {
+    const f0 = frame(c.t0), f1 = frame(c.t1);
+    // clip trop court : posé sur sa durée source puis ralenti (même règle que illus.mjs)
+    B.push({ id: 'timeline.place', params: { item: item(path.join(proj, c.src)), track: 'V3', time: fk(f0), sourceIn: tk(c.start), duration: fk(Math.round((f1 - f0) * c.rate)), audio: false } });
+  }
+  if (habillage) B.push({ id: 'timeline.place', params: { item: item(habillage), track: 'V4', time: 0, duration: fk(frame(total)), audio: false } });
+  const placed = run(['--project', fcproj, '--save'], B, tmp, 'b-plans').map((r) => r.clips);
+  const rushClips = placed.slice(0, segs.length).map((ids) => ids[0]); // [vidéo, son] : la vidéo d'abord
+  const adjClip = placed[segs.length][0];
+  const bankClips = placed.slice(segs.length + 1, segs.length + 1 + clips.length).map((ids) => ids[0]);
+
+  // ---------- C. effets ----------
+  const C = [];
+  const set = (clip, effect, param, value, time) => C.push({ id: 'effects.setParam', params: { clip, effect, param, value, ...(time !== undefined ? { keyframe: true, time } : {}) } });
+  // Cadrage : alternance large/serré, recentrage ; plan de plus de 4 s : zoom lent de 4 % (comme le composition HyperFrames)
+  segs.forEach((s, n) => {
+    const clip = rushClips[n];
+    const a = motion(s.scale, cadre, cfg.origin);
+    if (s.dur > 4) {
+      const b = motion(s.scale * 1.04, cadre, cfg.origin);
+      const t0 = fk(bounds[n]), t1 = fk(bounds[n + 1]);
+      set(clip, 'motion', 'scale', a.scale, t0); set(clip, 'motion', 'position', a.position, t0);
+      set(clip, 'motion', 'scale', b.scale, t1); set(clip, 'motion', 'position', b.position, t1);
+    } else { set(clip, 'motion', 'scale', a.scale); set(clip, 'motion', 'position', a.position); }
+  });
+  // Étalonnage : un seul calque d'effets au-dessus du rush (les clips de la banque, au-dessus, n'en ont pas)
+  C.push({ id: 'effects.apply', params: { clips: [adjClip], effect: 'lumetri' } });
+  for (const [param, value] of Object.entries(lumetri(grading))) set(adjClip, 'lumetri', param, value);
+  // Clips de la banque : ralenti si besoin, zoom lent de 6 %
+  clips.forEach((c, k) => {
+    const clip = bankClips[k];
+    if (c.rate < 1) C.push({ id: 'clip.speedDuration', params: { clips: [clip], speed: +(c.rate * 100).toFixed(2), ripple: false } });
+    set(clip, 'motion', 'scale', 100, fk(frame(c.t0))); set(clip, 'motion', 'scale', 106, fk(frame(c.t1)));
+  });
+  // Sous-titres : un bloc = une légende, en majuscules comme la charte ; style = celui de index.html à l'échelle 1080 lignes
+  C.push({ id: 'captions.newTrack', params: { format: 'Subtitle', name: 'Sous-titres', language: 'fr' } });
+  // bornes en images entières, chaque légende finit au plus tard où la suivante commence (FilmCraft refuse le chevauchement)
+  const cf = groups.map((g) => frame(g.start));
+  groups.forEach((g, n) => {
+    const f1 = Math.min(frame(g.end), cf[n + 1] ?? Infinity);
+    if (f1 > cf[n]) C.push({ id: 'captions.add', params: { track: 'C1', text: g.map((w) => w.text).join(' ').toUpperCase(), time: fk(cf[n]), durationSeconds: (f1 - cf[n]) / FPS } });
+  });
+  const px = (v) => +((v * 1080) / 1920).toFixed(1);
+  // Police de la charte (Montserrat Black) si elle est installée sur le PC, sinon Inter Bold (fournie avec FilmCraft)
+  const fonts = JSON.parse(spawnSync(CLI, ['--compact', 'exec', 'fonts.list'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout || '[]');
+  const mont = (Array.isArray(fonts) ? fonts : []).find((f) => f.family === 'Montserrat');
+  const font = mont ? { font: 'Montserrat', fontStyle: mont.styles.includes('Black') ? 'Black' : 'Bold' } : { font: 'Inter', fontStyle: 'Bold' };
+  C.push({ id: 'captions.setStyle', params: { track: 'C1', ...font, size: px(78), color: '#ffffff', background: false, outline: px(7), outlineColor: '#0b0b0b', align: 'center', anchor: 'bottom', margin: +(400 / 1920).toFixed(3) } });
+  // Voix (mêmes réglages que la chaîne ffmpeg de build.mjs) : effets de piste sur A1, modifiables dans le mixeur
+  C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'highpass', slot: 0 } });
+  C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 0, params: { cutoff: 80 } } });
+  C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'parametric_eq', slot: 1 } });
+  C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 1, params: { b1_freq: 320, b1_gain: -2.5, b1_q: 1, b4_freq: 3000, b4_gain: 2.5, b4_q: 1 } } });
+  C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'deesser', slot: 2 } });
+  run(['--project', fcproj, '--save'], C, tmp, 'c-effets');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  return fcproj;
+}

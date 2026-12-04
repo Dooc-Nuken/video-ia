@@ -1,15 +1,18 @@
 // Montage d'une prise face caméra selon le skill montage-reel.
-// Usage : node outils/build.mjs <dossier-prise> [--no-ffmpeg]
+// Usage : node outils/build.mjs <dossier-prise> [--no-ffmpeg] [--no-filmcraft]
 // Entrées : <prise>/config.json, <prise>/projet/transcript.json, <prise>/projet/<rush>.mp4
 // Sorties : projet/montage.mp4 (coupes + voix traitée), projet/index.html (cadrages, étalonnage,
-// sous-titres), projet/segments.json, livrable/sous-titres.srt, livrable/timeline.xml, livrable/coupes.md
+// sous-titres), projet/segments.json, livrable/sous-titres.srt, livrable/timeline.xml, livrable/coupes.md,
+// projet/habillage.html + habillage.mov et projet/montage.fcproj (projet FilmCraft, voir fcproj.mjs)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as ILL from './illus.mjs';
+import * as FC from './fcproj.mjs';
 
 const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
+const noFilmcraft = process.argv.includes('--no-filmcraft');
 const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
 const proj = path.join(dir, 'projet');
 const liv = path.join(dir, 'livrable');
@@ -202,6 +205,11 @@ const spans = (cfg.illus || []).map((x) => ({ t0: Math.max(0, toOut(words[x.from
 // Deux inserts à moins de 0,5 s : le premier dure jusqu'au fondu du second (pas de visage qui clignote entre deux)
 spans.forEach((s, k) => { const n = spans[k + 1]; if (n && n.t0 - s.t1 < 0.5) s.t1 = Math.min(total, n.t0 + 0.3); });
 const illus = (cfg.illus || []).map((x, k) => ILL.render({ ...x, id: `il${k}`, ...spans[k], at: outOfWord }));
+// Clips de la banque tels que posés (pour FilmCraft) : même ralenti que illus.mjs
+const bankClips = (cfg.illus || []).map((x, k) => ({ x, k })).filter(({ x }) => x.kind === 'clip').map(({ x, k }) => {
+  const { t0, t1 } = spans[k], start = x.start ?? 0;
+  return { src: x.src, t0, t1, start, rate: Math.max(0.5, Math.min(1, (x.clipDur - start) / (t1 - t0))) };
+});
 let js = illus.map((x) => x.js).join('');
 segs.forEach((s) => {
   if (s.dur > 4) js += `      tl.fromTo("#cam", { scale: ${s.scale} }, { scale: ${+(s.scale * 1.04).toFixed(3)}, duration: ${s.dur}, ease: "none", immediateRender: false }, ${s.outStart});\n`;
@@ -263,6 +271,17 @@ ${js}      window.__timelines["main"] = tl;
 `;
 fs.writeFileSync(path.join(proj, 'index.html'), html);
 
+// Habillage seul (photos, cartes ; ni caméra, ni clips de la banque, ni sous-titres) sur fond transparent,
+// rendu en .mov avec alpha pour la piste V4 du projet FilmCraft. Réécrit seulement s'il change (le rendu est en cache).
+const habIllus = illus.filter((_, k) => cfg.illus[k].kind !== 'clip');
+const habHtml = habIllus.length ? html
+  .replace('background: #000;', 'background: transparent;')
+  .replace(/<div id="cam">[\s\S]*?\n      <\/div>\n      <div id="illus">/, '<div id="illus">')
+  .replace(/<div id="illus">[\s\S]*?\n      <\/div>\n      <div id="captions"[\s\S]*?\n      <\/div>\n/, `<div id="illus">\n${habIllus.map((x) => x.html).join('\n')}\n      </div>\n`)
+  .replace(/const tl = gsap\.timeline\(\{ paused: true \}\);\n[\s\S]*?      window\.__timelines/, `const tl = gsap.timeline({ paused: true });\n${habIllus.map((x) => x.js).join('')}      window.__timelines`) : null;
+const habFile = path.join(proj, 'habillage.html');
+if (habHtml && (!fs.existsSync(habFile) || fs.readFileSync(habFile, 'utf8') !== habHtml)) fs.writeFileSync(habFile, habHtml);
+
 // ---------- 7. SRT ----------
 const ts = (x) => { const ms = Math.round(x * 1000); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
 fs.writeFileSync(path.join(liv, 'sous-titres.srt'), groups.map((gg, n) => `${n + 1}\n${ts(gg.start)} --> ${ts(gg.end)}\n${gg.map((w) => w.text).join(' ')}\n`).join('\n'));
@@ -273,7 +292,9 @@ const fr = (x) => Math.round(x * FPS);
 const rushUrl = 'file://localhost/' + rush.replace(/\\/g, '/').replace(/ /g, '%20');
 const rate = `<rate><timebase>${FPS}</timebase><ntsc>FALSE</ntsc></rate>`;
 const fileDef = `<file id="rush"><name>${cfg.rush}</name><pathurl>${rushUrl}</pathurl>${rate}<duration>${fr(rushDur)}</duration><media><video><samplecharacteristics><width>1080</width><height>1920</height></samplecharacteristics></video><audio><channelcount>1</channelcount></audio></media></file>`;
-const clip = (s, n, kind) => `<clipitem id="${kind}${n}"><name>${cfg.rush}</name><duration>${fr(rushDur)}</duration>${rate}<start>${fr(s.outStart)}</start><end>${fr(s.outStart) + fr(s.srcEnd) - fr(s.srcStart)}</end><in>${fr(s.srcStart)}</in><out>${fr(s.srcEnd)}</out>${n === 0 && kind === 'v' ? fileDef : '<file id="rush"/>'}${kind === 'a' ? '<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>' : ''}</clipitem>`;
+// Bornes en images entières : chaque plan finit où le suivant commence (sinon un arrondi les fait chevaucher d'une image)
+const bnd = segs.map((s) => fr(s.outStart)).concat(fr(total));
+const clip = (s, n, kind) => `<clipitem id="${kind}${n}"><name>${cfg.rush}</name><duration>${fr(rushDur)}</duration>${rate}<start>${bnd[n]}</start><end>${bnd[n + 1]}</end><in>${fr(s.srcStart)}</in><out>${fr(s.srcStart) + bnd[n + 1] - bnd[n]}</out>${n === 0 && kind === 'v' ? fileDef : '<file id="rush"/>'}${kind === 'a' ? '<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>' : ''}</clipitem>`;
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE xmeml>
 <xmeml version="4">
@@ -299,4 +320,15 @@ md += `\nSilences : ${silCount} pauses de plus de ${PAUSE} s ramenées à ~${(KE
 md += `\nDurée : rush ${rushDur.toFixed(1)} s → montage ${total.toFixed(1)} s, ${segs.length} plans, ${groups.length} blocs de sous-titres.\n`;
 fs.writeFileSync(path.join(liv, 'coupes.md'), md);
 fs.writeFileSync(path.join(proj, 'captions.json'), JSON.stringify(groups.map((gg) => ({ start: gg.start, end: gg.end, text: gg.map((w) => w.text).join(' ') })), null, 1));
-console.log(JSON.stringify({ clipped, total, segs: segs.length, groups: groups.length, rushDur }));
+
+// ---------- 10. Projet FilmCraft (projet/montage.fcproj) ----------
+let fcproj = null;
+if (!noFilmcraft && !fs.existsSync(FC.CLI)) console.warn(`FilmCraft absent (${FC.CLI}) : pas de montage.fcproj`);
+else if (!noFilmcraft) {
+  const habMov = path.join(proj, 'habillage.mov');
+  if (habHtml && (!fs.existsSync(habMov) || fs.statSync(habMov).mtimeMs < fs.statSync(habFile).mtimeMs)) {
+    execFileSync('npx', ['--yes', 'hyperframes@0.10.4', 'render', proj, '-c', 'habillage.html', '--format', 'mov', '-o', habMov], { stdio: 'inherit', shell: true });
+  }
+  fcproj = FC.build({ proj, cfg, segs, total, groups, clips: bankClips, habillage: habHtml ? habMov : null, grading: grade, cadre });
+}
+console.log(JSON.stringify({ clipped, total, segs: segs.length, groups: groups.length, rushDur, fcproj }));
