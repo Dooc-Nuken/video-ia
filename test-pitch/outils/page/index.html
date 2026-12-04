@@ -1,52 +1,220 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><title>Relecture montage</title>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relecture</title>
 <style>
-body{font:14px system-ui,sans-serif;margin:0;background:#16181c;color:#e8e8e8}
-header{padding:8px 14px;background:#222;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-select,button,textarea,input{font:inherit;background:#2c2f36;color:#eee;border:1px solid #444;border-radius:4px;padding:4px 8px}
-button{cursor:pointer}button:hover{background:#3a3e48}
-#main{display:flex;gap:14px;padding:14px;align-items:flex-start}
-#players{position:sticky;top:8px;width:420px;flex:none}
-#players video{width:100%;max-height:44vh;background:#000;margin-bottom:6px}
-#players small{color:#999}
-#liste{flex:1;min-width:0}
-.ph{display:grid;grid-template-columns:70px 70px 1fr 220px;gap:8px;padding:6px;border-bottom:1px solid #2a2d33;align-items:start;cursor:pointer}
-.ph:hover{background:#1f2227}.ph.actif{background:#26303f}
-.t{font-variant-numeric:tabular-nums;color:#9ab}
-.coupée .txt{color:#777;text-decoration:line-through}.partielle .txt{color:#e0b060}
-.w.cut{color:#777;text-decoration:line-through}
-.badge{font-size:11px;padding:1px 6px;border-radius:8px;margin-left:6px;background:#335;color:#9cf}
-.coupée .badge.e{background:#522;color:#f99}.gardée .badge.e{background:#253;color:#9d9}
-.raison{display:block;color:#888;font-size:12px}
-.ph textarea{width:100%;box-sizing:border-box;height:34px;resize:vertical}
-details{margin:14px;background:#1d2025;border-radius:6px;padding:8px}
-summary{cursor:pointer;font-weight:bold}
-.banque{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
-.banque figure{margin:0;width:200px;font-size:12px;word-break:break-all}
-.banque video,.banque img{width:200px;height:120px;object-fit:contain;background:#000}
-#sortie{width:calc(100% - 28px);margin:0 14px 14px;height:110px;box-sizing:border-box}
+:root{
+  --fond:#131518;--surface:#1b1e22;--surface2:#22262b;--ligne:#2c3037;--ligne2:#3a3f47;
+  --texte:#e8e6e1;--doux:#a3a8b0;--attenue:#757b85;
+  --accent:#5aa9e6;--accent-fond:rgba(90,169,230,.14);
+  --gardee:#57b58a;--partielle:#e3a740;--coupee:#e2685d;
+  --r:6px;--font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--texte);font:14px/1.45 var(--font);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+kbd{font:11px/1 var(--font);padding:2px 5px;border:1px solid var(--ligne2);border-bottom-width:2px;border-radius:4px;color:var(--doux);background:var(--surface2)}
+
+/* Barre du haut */
+.barre{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--ligne);background:var(--surface);flex:none}
+.marque{font-weight:650;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+.marque i{width:10px;height:10px;border-radius:50%;background:var(--coupee);box-shadow:0 0 0 3px rgba(226,104,93,.18)}
+.prise{display:flex;flex-direction:column;min-width:0}
+.prise select{background:transparent;border:0;padding:0;font-weight:600;font-size:15px;max-width:46vw;text-overflow:ellipsis}
+.prise select option{background:var(--surface)}
+.prise small{color:var(--attenue);font-size:12px}
+.stats{display:flex;gap:18px;margin-left:auto;color:var(--doux);font-size:13px}
+.stats b{color:var(--texte);font-weight:600}
+.btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ligne2);background:var(--surface2);border-radius:var(--r);padding:6px 12px;white-space:nowrap}
+.btn:hover{border-color:#4a505a;background:#282c32}
+.btn.primaire{background:var(--accent);border-color:var(--accent);color:#0c1620;font-weight:600}
+.btn.primaire:hover{background:#74b8ec}
+.btn.primaire kbd{background:rgba(255,255,255,.25);border-color:rgba(0,0,0,.2);color:#0c1620}
+.btn.icone{padding:6px 10px}
+.btn[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+
+/* Bande : une case par phrase, largeur = durée dans le rush */
+.bande{position:relative;height:34px;margin:0 16px;padding:10px 0 8px;flex:none;cursor:pointer}
+.bande .pistes{display:flex;height:16px;gap:1px;border-radius:3px;overflow:hidden}
+.bande .c{min-width:1px;position:relative;opacity:.8}
+.bande .c:hover{opacity:1}
+.bande .c.gardée{background:var(--gardee)}.bande .c.partielle{background:var(--partielle)}.bande .c.coupée{background:var(--coupee);opacity:.45}
+.bande .c.note::after{content:"";position:absolute;left:50%;top:-7px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--accent)}
+.bande .c.actif{opacity:1;box-shadow:inset 0 0 0 2px #fff}
+.bande .tete{position:absolute;top:4px;bottom:2px;width:2px;background:#fff;border-radius:1px;pointer-events:none;transition:left .12s linear}
+.bande .tete::before{content:"";position:absolute;top:-3px;left:-3px;border:4px solid transparent;border-top:5px solid #fff}
+
+/* Zone principale */
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,36%) 1fr;gap:0;border-top:1px solid var(--ligne)}
+.lecteur{border-right:1px solid var(--ligne);display:flex;flex-direction:column;min-height:0;padding:14px 16px;gap:12px}
+.vues{display:flex;align-items:center;gap:10px}
+.segment{display:inline-flex;background:var(--surface2);border:1px solid var(--ligne);border-radius:var(--r);padding:2px}
+.segment button{border:0;background:transparent;padding:4px 12px;border-radius:4px;color:var(--doux)}
+.segment button[aria-pressed=true]{background:var(--ligne2);color:var(--texte)}
+.vues .aide{margin-left:auto;color:var(--attenue);font-size:12px}
+.ecrans{flex:1;min-height:0;display:grid;gap:10px;grid-template-columns:1fr}
+.ecrans.deux{grid-template-columns:1fr 1fr}
+.ecran{position:relative;min-height:0;display:flex;flex-direction:column;background:#000;border-radius:var(--r);overflow:hidden}
+.ecran[hidden]{display:none}
+.ecran video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.ecran .etiq{position:absolute;top:8px;left:8px;font-size:12px;padding:2px 8px;border-radius:4px;background:rgba(0,0,0,.6);color:var(--doux);pointer-events:none}
+.ecran .vide{position:absolute;inset:0;display:grid;place-items:center;color:var(--attenue);font-size:13px;text-align:center;padding:20px}
+.courante{background:var(--surface);border:1px solid var(--ligne);border-radius:var(--r);padding:10px 12px;min-height:64px}
+.courante .tc{color:var(--attenue);font-size:12px;display:flex;gap:12px}
+.courante p{margin:4px 0 0;max-height:4.4em;overflow:auto}
+
+/* Transcript */
+.transcript{display:flex;flex-direction:column;min-height:0}
+.outils{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--ligne);flex-wrap:wrap}
+.filtre{border:1px solid var(--ligne);background:transparent;border-radius:999px;padding:3px 11px;color:var(--doux);display:inline-flex;gap:6px;align-items:center}
+.filtre span{color:var(--attenue);font-size:12px}
+.filtre[aria-pressed=true]{background:var(--surface2);border-color:var(--ligne2);color:var(--texte)}
+.filtre .pt{width:7px;height:7px;border-radius:50%}
+.recherche{margin-left:auto;position:relative}
+.recherche input{background:var(--surface);border:1px solid var(--ligne);border-radius:var(--r);padding:5px 10px 5px 10px;width:220px}
+.recherche kbd{position:absolute;right:7px;top:50%;transform:translateY(-50%)}
+.suivre{display:flex;align-items:center;gap:6px;color:var(--doux);font-size:13px;cursor:pointer}
+.liste{flex:1;overflow:auto;padding:6px 0 40vh}
+.ph{display:grid;grid-template-columns:78px 1fr minmax(200px,32%);gap:14px;padding:9px 16px 9px 13px;border-left:3px solid transparent;cursor:pointer;align-items:start}
+.ph:hover{background:#181b1f}
+.ph.joue{border-left-color:var(--ligne2)}
+.ph.actif{background:var(--accent-fond);border-left-color:var(--accent)}
+.ph .tc{display:flex;flex-direction:column;line-height:1.25}
+.ph .tc b{font-weight:600;font-size:13px}
+.ph .tc small{color:var(--attenue);font-size:11.5px}
+.ph.coupée .tc b{color:var(--attenue)}
+.txt .w.cut{color:var(--attenue);text-decoration:line-through;text-decoration-color:rgba(226,104,93,.7)}
+.ph.coupée .txt{color:var(--attenue)}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;font-size:12px}
+.pastille{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;background:var(--surface2);color:var(--doux)}
+.pastille.etat::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pastille.coupée{color:var(--coupee)}.pastille.partielle{color:var(--partielle)}
+.pastille.illus{color:#b9a6f5}
+.raison{color:var(--doux);font-size:12.5px;margin-top:3px}
+.raison::before{content:"Raison : ";color:var(--attenue)}
+.note textarea{width:100%;min-height:34px;resize:vertical;background:var(--surface);border:1px solid var(--ligne);border-radius:var(--r);padding:6px 8px;line-height:1.4}
+.note textarea:focus{border-color:var(--accent);outline:none;background:#1d2126}
+.note textarea.pleine{border-color:rgba(90,169,230,.45)}
+.note .ajout{border:1px dashed var(--ligne2);background:transparent;color:var(--attenue);border-radius:var(--r);padding:5px 10px;width:100%;text-align:left;visibility:hidden}
+.ph:hover .note .ajout,.ph.actif .note .ajout{visibility:visible}
+.note .ajout:hover{color:var(--texte);border-color:var(--doux)}
+.rien{padding:40px 16px;color:var(--attenue);text-align:center}
+
+/* Tiroir banque / écrans */
+.tiroir{position:fixed;left:0;right:0;bottom:0;height:46vh;background:var(--surface);border-top:1px solid var(--ligne2);box-shadow:0 -12px 30px rgba(0,0,0,.35);transform:translateY(100%);transition:transform .2s ease;display:flex;flex-direction:column;z-index:5}
+.tiroir.ouvert{transform:none}
+.tiroir header{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--ligne)}
+.tiroir header .btn:last-child{margin-left:auto}
+.grille{flex:1;overflow:auto;padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;align-content:start}
+.grille figure{margin:0;font-size:12px;color:var(--doux);word-break:break-word}
+.grille video,.grille img{width:100%;aspect-ratio:16/10;object-fit:contain;background:#000;border-radius:4px;display:block;margin-bottom:4px}
+
+/* Dialogue consignes, aide, toast */
+dialog{background:var(--surface);color:var(--texte);border:1px solid var(--ligne2);border-radius:10px;padding:0;width:min(720px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog header{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--ligne)}
+dialog header h2{font-size:15px;margin:0;font-weight:600}
+dialog header .btn:last-child{margin-left:auto}
+dialog textarea{display:block;width:100%;height:min(40vh,320px);border:0;background:var(--fond);padding:14px 18px;resize:none;line-height:1.5}
+dialog .corps{padding:14px 18px}
+.raccourcis{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;align-items:center;margin:0}
+.raccourcis dt{display:flex;gap:4px}
+.raccourcis dd{margin:0;color:var(--doux)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,20px);background:var(--texte);color:#15171a;padding:8px 14px;border-radius:var(--r);font-weight:500;opacity:0;transition:.2s;pointer-events:none;z-index:9}
+.toast.vu{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:900px){
+  body{overflow:auto;height:auto}
+  main{grid-template-columns:1fr}
+  .lecteur{border-right:0;border-bottom:1px solid var(--ligne)}
+  .ecrans{height:56vh}
+  .ph{grid-template-columns:64px 1fr}.ph .note{grid-column:2}
+  .stats{display:none}.recherche input{width:150px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header>
-  <b>Relecture</b><select id="sel"></select><span id="info"></span>
-  <button id="copier">Copier les consignes</button><span id="ok"></span>
-  <label><input type="checkbox" id="seulNotes"> seulement les phrases notées</label>
-</header>
-<div id="main">
-  <div id="players">
-    <div><small>Vidéo montée</small><video id="vr" controls preload="metadata"></video></div>
-    <div><small>Rush brut</small><video id="vb" controls preload="metadata"></video></div>
-    <small>Clic sur une phrase = saut dans le montage (si gardée) et dans le rush.</small>
-  </div>
-  <div id="liste"></div>
+
+<div class="barre">
+  <div class="marque"><i></i>Relecture</div>
+  <div class="prise"><select id="sel" aria-label="Prise"></select><small id="titre"></small></div>
+  <div class="stats" id="stats"></div>
+  <button class="btn icone" id="btnBanque" aria-pressed="false" title="Banque de clips et écrans (B)">Banque <kbd>B</kbd></button>
+  <button class="btn icone" id="btnAide" title="Raccourcis (?)">?</button>
+  <button class="btn primaire" id="copier">Copier les consignes <kbd>C</kbd></button>
 </div>
-<textarea id="sortie" placeholder="Les consignes copiées apparaissent ici." readonly></textarea>
-<details><summary>Banque de clips (<span id="nc">…</span>)</summary><div class="banque" id="clips"></div></details>
-<details><summary>Écrans OBS (<span id="ne">…</span>)</summary><div class="banque" id="ecrans"></div></details>
+
+<div class="bande" id="bande" title="Clic : aller à cette phrase"><div class="pistes" id="pistes"></div><div class="tete" id="tete"></div></div>
+
+<main>
+  <section class="lecteur">
+    <div class="vues">
+      <div class="segment" role="group" aria-label="Affichage">
+        <button data-vue="montage" aria-pressed="true">Montage</button>
+        <button data-vue="rush" aria-pressed="false">Rush</button>
+        <button data-vue="deux" aria-pressed="false">Les deux</button>
+      </div>
+      <span class="aide"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span>
+    </div>
+    <div class="ecrans" id="ecrans">
+      <div class="ecran" id="eMontage"><video id="vr" controls preload="metadata"></video><span class="etiq">Montage</span><div class="vide" hidden>Pas encore de montage pour cette prise.</div></div>
+      <div class="ecran" id="eRush" hidden><video id="vb" controls preload="metadata"></video><span class="etiq">Rush</span><div class="vide" hidden>Rush introuvable.</div></div>
+    </div>
+    <div class="courante" id="courante"><div class="tc">Choisissez une phrase dans le transcript, ou utilisez ↑ ↓.</div></div>
+  </section>
+
+  <section class="transcript">
+    <div class="outils">
+      <div id="filtres" style="display:contents"></div>
+      <label class="suivre"><input type="checkbox" id="suivre" checked> Suivre la lecture</label>
+      <div class="recherche"><input id="cherche" type="search" placeholder="Chercher un mot" aria-label="Chercher"><kbd>/</kbd></div>
+    </div>
+    <div class="liste" id="liste"></div>
+  </section>
+</main>
+
+<div class="tiroir" id="tiroir" aria-hidden="true">
+  <header>
+    <div class="segment" role="group" aria-label="Ressources">
+      <button data-res="clips" aria-pressed="true">Banque de clips <span id="nc"></span></button>
+      <button data-res="ecrans" aria-pressed="false">Écrans OBS <span id="ne"></span></button>
+    </div>
+    <button class="btn" id="fermeTiroir">Fermer <kbd>Échap</kbd></button>
+  </header>
+  <div class="grille" id="grille"></div>
+</div>
+
+<dialog id="dlgConsignes">
+  <header><h2>Consignes</h2><span id="etatCopie" style="color:var(--doux)"></span><button class="btn" id="fermeConsignes">Fermer</button></header>
+  <textarea id="sortie" readonly></textarea>
+</dialog>
+
+<dialog id="dlgAide">
+  <header><h2>Raccourcis clavier</h2><button class="btn" id="fermeAide">Fermer</button></header>
+  <div class="corps"><dl class="raccourcis">
+    <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Phrase précédente / suivante, et saut dans la vidéo</dd>
+    <dt><kbd>Espace</kbd></dt><dd>Lecture / pause</dd>
+    <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Reculer / avancer de 2 s</dd>
+    <dt><kbd>N</kbd></dt><dd>Écrire une note sur la phrase choisie</dd>
+    <dt><kbd>Échap</kbd></dt><dd>Quitter la note, fermer un panneau</dd>
+    <dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Montage, rush, les deux</dd>
+    <dt><kbd>/</kbd></dt><dd>Chercher un mot</dd>
+    <dt><kbd>C</kbd></dt><dd>Copier les consignes</dd>
+    <dt><kbd>B</kbd></dt><dd>Banque de clips et écrans</dd>
+  </dl></div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
 <script>
-const $=s=>document.querySelector(s);
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const fmt=t=>{const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(1).padStart(4,'0')};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let P=null;
+const vr=$('#vr'), vb=$('#vb');
+let P=null, actif=-1, filtre='toutes', vue=localStorage.getItem('relecture:vue')||'montage', banque=null, res='clips';
+
 // Notes rangées par index du premier mot de la phrase (stable si le regroupement en phrases change).
 const key=()=>'notes-mot:'+P.name;
 const notes=()=>JSON.parse(localStorage.getItem(key())||'{}');
@@ -56,44 +224,126 @@ function migre(){ // ancien format : clé = numéro de phrase
   const N=notes();for(const [k,v] of Object.entries(JSON.parse(vieux))){const p=P.phrases[k];if(p&&!N[p.a])N[p.a]=v}
   localStorage.setItem(key(),JSON.stringify(N));localStorage.removeItem('notes:'+P.name);
 }
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('vu');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('vu'),1800)};
+
 async function init(){
   const l=await (await fetch('/api/prises')).json();
-  $('#sel').innerHTML=l.map(p=>`<option value="${p.name}">${p.name} — ${esc(p.titre)} (${p.dureeMontee??'?'} s)</option>`).join('');
+  $('#sel').innerHTML=l.map(p=>`<option value="${p.name}">${esc(p.name.replace('~',' / '))}</option>`).join('');
+  const dernier=localStorage.getItem('relecture:prise');
+  $('#sel').value=l.some(p=>p.name===dernier)?dernier:l[0].name;
   $('#sel').onchange=()=>charge($('#sel').value);
-  charge(l[0].name);
-  const b=await (await fetch('/api/banque')).json();
-  const fig=(d,f)=>{const u=`/media/${d}/${encodeURIComponent(f)}`;const img=/\.(jpe?g|png|gif)$/i.test(f);
-    return `<figure>${img?`<img loading="lazy" src="${u}">`:`<video controls preload="none" src="${u}"></video>`}${esc(f.replace(/\.[^.]+$/,''))}</figure>`};
-  for(const [k,d,n] of [['clips','clips','#nc'],['ecrans','ecrans','#ne']]){
-    $('#'+k).innerHTML=b[k]?b[k].map(f=>fig(d,f)).join(''):'<i>dossier inaccessible (NAS éteint ?)</i>';
-    $(n).textContent=b[k]?b[k].length:'inaccessible';}
+  charge($('#sel').value);
+  fetch('/api/banque').then(r=>r.json()).then(b=>{banque=b;
+    $('#nc').textContent=b.clips?b.clips.length:'';$('#ne').textContent=b.ecrans?b.ecrans.length:''});
 }
+
 async function charge(n){
   P=await (await fetch('/api/prise/'+n)).json();
-  migre();
-  $('#info').textContent=`${P.phrases.length} phrases`;
-  $('#vr').src=P.hasRendu?`/media/prise/${n}/rendu`:'';$('#vb').src=P.hasRush?`/media/prise/${n}/rush`:'';
-  rend();
+  localStorage.setItem('relecture:prise',n);
+  migre();actif=-1;
+  // Fin de chaque phrase dans le rush = début de la suivante.
+  P.phrases.forEach((p,k)=>p.fin=P.phrases[k+1]?P.phrases[k+1].rush:p.rush+2);
+  $('#titre').textContent=P.titre;
+  vr.src=P.hasRendu?`/media/prise/${n}/rendu`:'';vb.src=P.hasRush?`/media/prise/${n}/rush`:'';
+  $('#eMontage .vide').hidden=P.hasRendu;$('#eRush .vide').hidden=P.hasRush;
+  $('#courante').innerHTML='<div class="tc">Choisissez une phrase dans le transcript, ou utilisez ↑ ↓.</div>';
+  rendTout();
 }
-function rend(){
-  const N=notes(),only=$('#seulNotes').checked;
-  $('#liste').innerHTML=P.phrases.map((p,k)=>{
-    const note=noteDe(p,N);if(only&&!note)return'';
-    const ill=p.illus.length?`<span class="badge">illus : ${esc(p.illus.join(', '))}</span>`:'';
-    return `<div class="ph ${p.etat}" data-k="${k}">
-      <span class="t" title="dans le rush">${fmt(p.rush)}<br><small>rush</small></span>
-      <span class="t" title="dans la vidéo montée">${p.out==null?'—':fmt(p.out)}<br><small>montée</small></span>
-      <span class="txt">${p.words.map(w=>`<span class="w${w.cut?' cut':''}">${esc(w.t)}</span>`).join(' ')}
-        <span class="badge e">${p.etat}</span>${ill}${p.raison?`<span class="raison">${esc(p.raison)}</span>`:''}</span>
-      <textarea placeholder="note…" data-k="${k}">${esc(note)}</textarea></div>`}).join('');
+
+function compte(){
+  const N=notes(),c={toutes:P.phrases.length,gardée:0,partielle:0,coupée:0,notées:0};
+  for(const p of P.phrases){c[p.etat]++;if(noteDe(p,N))c.notées++}
+  return c;
 }
+function rendTout(){rendStats();rendFiltres();rendBande();rendListe()}
+function rendStats(){
+  const c=compte();
+  $('#stats').innerHTML=`<span><b>${c.toutes}</b> phrases</span><span><b>${P.dureeMontee!=null?fmt(P.dureeMontee):'—'}</b> de montage</span><span><b>${c.notées}</b> note${c.notées>1?'s':''}</span>`;
+}
+function rendFiltres(){
+  const c=compte(),F=[['toutes','Toutes',''],['gardée','Gardées','var(--gardee)'],['partielle','Partielles','var(--partielle)'],['coupée','Coupées','var(--coupee)'],['notées','Notées','var(--accent)']];
+  $('#filtres').innerHTML=F.map(([k,l,col])=>`<button class="filtre" data-f="${k}" aria-pressed="${filtre===k}">${col?`<i class="pt" style="background:${col}"></i>`:''}${l}<span>${c[k]}</span></button>`).join('');
+}
+function rendBande(){
+  const N=notes(),t0=P.phrases[0]?.rush||0;
+  $('#pistes').innerHTML=P.phrases.map((p,k)=>`<div class="c ${p.etat}${noteDe(p,N)?' note':''}${k===actif?' actif':''}" data-k="${k}" style="flex:${Math.max(.2,p.fin-p.rush).toFixed(2)}" title="${fmt(p.rush)} · ${esc(p.texte.slice(0,60))}"></div>`).join('');
+  bougeTete();
+}
+const visible=(p,N,q)=>{
+  if(filtre==='notées'?!noteDe(p,N):filtre!=='toutes'&&p.etat!==filtre)return false;
+  return !q||p.texte.toLowerCase().includes(q)||noteDe(p,N).toLowerCase().includes(q);
+};
+function rendListe(){
+  const N=notes(),q=$('#cherche').value.trim().toLowerCase();
+  let raisonPrec='';
+  const html=P.phrases.map((p,k)=>{
+    if(!visible(p,N,q))return'';
+    const raison=p.raison&&p.raison!==raisonPrec?p.raison:'';raisonPrec=p.raison;
+    const note=noteDe(p,N);
+    const etat=p.etat==='gardée'?'':`<span class="pastille etat ${p.etat}">${p.etat}</span>`;
+    const ill=p.illus.map(x=>`<span class="pastille illus" title="Illustration">${esc(x)}</span>`).join('');
+    return `<div class="ph ${p.etat}${k===actif?' actif':''}" data-k="${k}" id="ph${k}">
+      <div class="tc"><b title="Dans le montage">${p.out==null?'—':fmt(p.out)}</b><small title="Dans le rush">rush ${fmt(p.rush)}</small></div>
+      <div><div class="txt">${p.words.map(w=>`<span class="w${w.cut?' cut':''}">${esc(w.t)}</span>`).join(' ')}</div>
+        ${etat||ill?`<div class="meta">${etat}${ill}</div>`:''}${raison?`<div class="raison">${esc(raison)}</div>`:''}</div>
+      <div class="note">${note||k===actif?`<textarea placeholder="Note pour cette phrase" data-k="${k}" class="${note?'pleine':''}" rows="${Math.min(4,1+(note.match(/\n/g)||[]).length)}">${esc(note)}</textarea>`:`<button class="ajout" data-k="${k}" tabindex="-1">+ Note</button>`}</div>
+    </div>`}).join('');
+  $('#liste').innerHTML=html||`<div class="rien">${filtre==='notées'?'Aucune note pour l’instant. Choisissez une phrase et appuyez sur N.':'Aucune phrase ne correspond.'}</div>`;
+}
+
+// Choisir une phrase : surligne, saute dans les deux vidéos.
+function choisit(k,{saut=true,lecture=true,defile=true}={}){
+  const p=P.phrases[k];if(!p)return;
+  actif=k;
+  if(saut){
+    vb.currentTime=Math.max(0,p.rush-0.2);
+    if(p.out!=null)vr.currentTime=Math.max(0,p.out-0.1);
+    if(lecture){const v=principal();if(v===vr&&p.out==null){vr.pause();toast('Phrase coupée : visible seulement dans le rush')}else{v.play().catch(()=>{});if(vue==='deux'&&p.out!=null)vb.pause()}}
+  }
+  const N=notes(),note=noteDe(p,N);
+  $('#courante').innerHTML=`<div class="tc"><span>Montage ${p.out==null?'— (coupée)':fmt(p.out)}</span><span>Rush ${fmt(p.rush)}</span><span>Mots ${p.a}–${p.b}</span></div><p>${esc(p.texte)}</p>`;
+  rendListe();rendBande();
+  const el=$('#ph'+k);if(el&&defile)el.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+}
+const principal=()=>vue==='rush'?vb:vr;
+function focusNote(k){
+  if(k<0)return;if(actif!==k)choisit(k,{saut:false});
+  const t=$(`#ph${k} textarea`);if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}
+}
+
+// Tête de lecture et phrase en cours, à partir de la vidéo affichée.
+function phraseA(t,v){
+  let best=-1;
+  P.phrases.forEach((p,k)=>{const d=v===vr?p.out:p.rush;if(d!=null&&d<=t+0.05)best=k});
+  return best;
+}
+let joue=-1;
+function bougeTete(){
+  if(!P)return;const v=principal(),k=phraseA(v.currentTime,v),c=$(`#pistes .c[data-k="${k}"]`),tete=$('#tete');
+  if(!c){tete.style.left='0';return}
+  const p=P.phrases[k],t=v===vr?p.rush+(v.currentTime-p.out):v.currentTime,f=Math.min(1,Math.max(0,(t-p.rush)/(p.fin-p.rush||1)));
+  tete.style.left=(c.offsetLeft+f*c.offsetWidth)+'px';
+  if(k!==joue){$$('.ph.joue').forEach(e=>e.classList.remove('joue'));joue=k;const el=$('#ph'+k);
+    if(el){el.classList.add('joue');if($('#suivre').checked&&!v.paused&&!$('#liste').matches(':hover')&&document.activeElement?.tagName!=='TEXTAREA')el.scrollIntoView({block:'center',behavior:'smooth'})}}
+}
+vr.addEventListener('timeupdate',()=>vue!=='rush'&&bougeTete());
+vb.addEventListener('timeupdate',()=>vue==='rush'&&bougeTete());
+
+function metVue(v){
+  vue=v;localStorage.setItem('relecture:vue',v);
+  $$('[data-vue]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vue===v));
+  $('#eMontage').hidden=v==='rush';$('#eRush').hidden=v==='montage';
+  $('#ecrans').classList.toggle('deux',v==='deux');
+  if(v==='montage')vb.pause();if(v==='rush')vr.pause();
+  bougeTete();
+}
+$$('[data-vue]').forEach(b=>b.onclick=()=>metVue(b.dataset.vue));
+
+// Liste : clic, ajout de note, saisie.
 $('#liste').addEventListener('click',e=>{
   if(e.target.tagName==='TEXTAREA')return;
-  const d=e.target.closest('.ph');if(!d)return;
-  const p=P.phrases[d.dataset.k];
-  document.querySelectorAll('.actif').forEach(x=>x.classList.remove('actif'));d.classList.add('actif');
-  $('#vb').currentTime=Math.max(0,p.rush-0.2);$('#vb').play();
-  if(p.out!=null){$('#vr').currentTime=Math.max(0,p.out-0.1);$('#vr').play()}else $('#vr').pause();
+  const a=e.target.closest('.ajout');if(a){focusNote(+a.dataset.k);return}
+  const d=e.target.closest('.ph');if(d)choisit(+d.dataset.k,{defile:false});
 });
 $('#liste').addEventListener('input',e=>{
   if(e.target.tagName!=='TEXTAREA')return;
@@ -101,18 +351,75 @@ $('#liste').addEventListener('input',e=>{
   for(const i of Object.keys(N))if(i>=p.a&&i<=p.b)delete N[i];
   if(v)N[p.a]=v;
   localStorage.setItem(key(),JSON.stringify(N));
+  e.target.classList.toggle('pleine',!!v);
+  rendStats();rendFiltres();rendBande();
 });
-$('#seulNotes').onchange=rend;
-$('#copier').onclick=async()=>{
+$('#filtres').addEventListener('click',e=>{const b=e.target.closest('.filtre');if(b){filtre=b.dataset.f;rendFiltres();rendListe()}});
+$('#cherche').addEventListener('input',rendListe);
+$('#bande').addEventListener('click',e=>{
+  const c=e.target.closest('.c')||[...$$('#pistes .c')].find(c=>{const r=c.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right});
+  if(c)choisit(+c.dataset.k);
+});
+
+// Consignes.
+async function copier(){
   const N=notes();
   const lignes=P.phrases.filter(p=>noteDe(p,N)).map(p=>{
     const t=p.out!=null?`${fmt(p.out)} (montée)`:`${fmt(p.rush)} (rush, coupée)`;
     const ex=p.texte.length>40?p.texte.slice(0,40)+'…':p.texte;
     return `${t} « ${ex} » mots ${p.a}-${p.b} : ${noteDe(p,N).replace(/\s*\n\s*/g,' ')}`});
-  const txt=lignes.length?`${P.name} :\n`+lignes.join('\n'):'';
-  $('#sortie').value=txt||'Aucune note.';
-  if(txt){try{await navigator.clipboard.writeText(txt);$('#ok').textContent='copié ✔'}catch{$('#sortie').select();$('#ok').textContent='sélectionné, Ctrl+C'}}
-  else $('#ok').textContent='';
-};
+  if(!lignes.length){toast('Aucune note à copier');return}
+  const txt=`${P.name} :\n`+lignes.join('\n');
+  $('#sortie').value=txt;
+  let ok=true;try{await navigator.clipboard.writeText(txt)}catch{ok=false}
+  $('#etatCopie').textContent=ok?`${lignes.length} note${lignes.length>1?'s':''} copiée${lignes.length>1?'s':''}`:'Copie bloquée par le navigateur : sélectionnez et faites Ctrl+C';
+  $('#dlgConsignes').showModal();if(!ok)$('#sortie').select();
+}
+$('#copier').onclick=copier;
+$('#fermeConsignes').onclick=()=>$('#dlgConsignes').close();
+$('#btnAide').onclick=()=>$('#dlgAide').showModal();
+$('#fermeAide').onclick=()=>$('#dlgAide').close();
+
+// Tiroir banque / écrans.
+function rendGrille(){
+  const l=banque?.[res];
+  if(!banque){$('#grille').innerHTML='<div class="rien">Chargement…</div>';return}
+  if(!l){$('#grille').innerHTML='<div class="rien">Dossier inaccessible. Le NAS est-il allumé ?</div>';return}
+  $('#grille').innerHTML=l.map(f=>{const u=`/media/${res}/${encodeURIComponent(f)}`,img=/\.(jpe?g|png|gif)$/i.test(f);
+    return `<figure>${img?`<img loading="lazy" src="${u}" alt="">`:`<video controls preload="metadata" src="${u}#t=0.5"></video>`}${esc(f.replace(/\.[^.]+$/,''))}</figure>`}).join('')||'<div class="rien">Dossier vide.</div>';
+}
+function tiroir(ouvre){
+  const t=$('#tiroir');ouvre=ouvre??!t.classList.contains('ouvert');
+  t.classList.toggle('ouvert',ouvre);t.setAttribute('aria-hidden',!ouvre);$('#btnBanque').setAttribute('aria-pressed',ouvre);
+  if(ouvre)rendGrille();
+}
+$('#btnBanque').onclick=()=>tiroir();
+$('#fermeTiroir').onclick=()=>tiroir(false);
+$$('[data-res]').forEach(b=>b.onclick=()=>{res=b.dataset.res;$$('[data-res]').forEach(x=>x.setAttribute('aria-pressed',x===b));rendGrille()});
+
+// Clavier.
+document.addEventListener('keydown',e=>{
+  if(!P||e.ctrlKey||e.metaKey||e.altKey)return;
+  const tag=document.activeElement?.tagName,saisie=tag==='TEXTAREA'||tag==='INPUT'&&document.activeElement.type!=='checkbox'||tag==='SELECT';
+  if(e.key==='Escape'){if(saisie){document.activeElement.blur();e.preventDefault()}else if($('#tiroir').classList.contains('ouvert'))tiroir(false);return}
+  if(saisie||document.querySelector('dialog[open]'))return;
+  const vis=$$('.ph').map(d=>+d.dataset.k),i=vis.indexOf(actif),v=principal();
+  const act={
+    ArrowDown:()=>choisit(vis[i<0?0:Math.min(vis.length-1,i+1)]),
+    ArrowUp:()=>choisit(vis[i<0?0:Math.max(0,i-1)]),
+    ' ':()=>v.paused?v.play().catch(()=>{}):v.pause(),
+    ArrowLeft:()=>v.currentTime=Math.max(0,v.currentTime-2),
+    ArrowRight:()=>v.currentTime+=2,
+    n:()=>focusNote(actif<0?vis[0]:actif),
+    c:copier,b:()=>tiroir(),'/':()=>$('#cherche').focus(),'?':()=>$('#dlgAide').showModal(),
+    1:()=>metVue('montage'),2:()=>metVue('rush'),3:()=>metVue('deux'),
+  }[e.key.length===1?e.key.toLowerCase():e.key];
+  if(act){e.preventDefault();if(document.activeElement?.tagName==='VIDEO')document.activeElement.blur();act()}
+});
+window.addEventListener('resize',bougeTete);
+
+const panne=e=>{$('#liste').innerHTML=`<div class="rien">Chargement impossible : ${esc(e?.message||e)}. Rechargez la page ; si ça persiste, vérifiez le service relecture du NAS.</div>`};
+addEventListener('unhandledrejection',e=>panne(e.reason));addEventListener('error',e=>panne(e.error||e.message));
+metVue(vue);
 init();
 </script></body></html>
