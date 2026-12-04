@@ -22,6 +22,25 @@ const dest = path.join(NAS, 'livrables', nom);
 fs.cpSync(liv, dest, { recursive: true });
 console.log(`NAS : ${dest}`);
 
+// 1 bis. Copie du projet (sans livrable ni fichiers temporaires) dans projets/<série>/<prise>, pour la page de relecture du NAS.
+// Fichier déjà présent avec même taille et date : pas recopié (le rush fait plusieurs Go).
+const SKIP = new Set(['.plans', '.morceaux', '.controle', 'livrable', 'cand', 'rendu.mp4', 'montage.mp4', 'node_modules']);
+const projDest = path.join(NAS, 'projets', path.basename(path.dirname(dir)), path.basename(dir));
+let copies = 0;
+const sync = (src, dst) => {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    if (SKIP.has(e.name)) continue;
+    const s = path.join(src, e.name), d = path.join(dst, e.name);
+    if (e.isDirectory()) { sync(s, d); continue; }
+    const a = fs.statSync(s), b = fs.existsSync(d) ? fs.statSync(d) : null;
+    if (b && b.size === a.size && Math.abs(b.mtimeMs - a.mtimeMs) < 2000) continue;
+    fs.copyFileSync(s, d); fs.utimesSync(d, a.atime, a.mtime); copies++;
+  }
+};
+sync(dir, projDest);
+console.log(`Projet : ${projDest} (${copies} fichier(s) copié(s))`);
+
 // 2. Envoi dans Immich
 const key = fs.readFileSync(path.join(os.homedir(), '.config/immich/api-key'), 'utf8').trim();
 const api = async (p, opt = {}) => {

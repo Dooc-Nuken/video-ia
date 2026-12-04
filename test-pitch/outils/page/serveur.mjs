@@ -1,4 +1,4 @@
-// Page locale de relecture d'un montage : node test-pitch/outils/page/serveur.mjs  puis http://localhost:8765
+// Page de relecture d'un montage. Sur le NAS : service systemd `relecture` (LXC 104, http://192.168.1.252:8765, ROOT=/mnt/nas/video-ia/projets). En local : node test-pitch/outils/page/serveur.mjs puis http://localhost:8765
 // Lecture seule : ne modifie ni config.json ni les livrables. Les notes restent dans le navigateur (localStorage).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -6,7 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');                       // test-pitch/
+// ROOT : dossier qui contient des prise-* (défaut test-pitch/ du dépôt) ou des séries qui en contiennent (NAS : /mnt/nas/video-ia/projets).
+const root = path.resolve(process.env.ROOT || path.join(here, '..', '..'));
+// LIVRABLES : si <prise>/livrable/video.mp4 manque, cherche <LIVRABLES>/<série>-<prise>/video.mp4 (rangement de publier.mjs).
+const LIVRABLES = process.env.LIVRABLES || '';
 const BANQUE = process.env.BANQUE || '//192.168.1.252/video-ia/banque/clips';
 const ECRANS = process.env.ECRANS || '//192.168.1.252/video-ia/ecrans';
 const PORT = +(process.env.PORT || 8765);
@@ -14,12 +17,29 @@ const MIME = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const exists = (p) => { try { return fs.existsSync(p); } catch { return false; } };
-const prises = () => fs.readdirSync(root).filter((d) => /^prise-/.test(d) && exists(path.join(root, d, 'config.json'))).sort();
-const safeName = (n) => /^prise-[\w-]+$/.test(n) ? n : null;
+// Identifiant d'une prise : « prise-X » à la racine, « série~prise-X » dans une série.
+const isPrise = (d) => /^prise-/.test(path.basename(d)) && exists(path.join(d, 'config.json'));
+const prises = () => {
+  const out = [];
+  for (const d of fs.readdirSync(root)) {
+    const full = path.join(root, d);
+    if (isPrise(full)) out.push(d);
+    else if (!d.startsWith('.') && fs.statSync(full).isDirectory()) for (const e of fs.readdirSync(full)) if (isPrise(path.join(full, e))) out.push(`${d}~${e}`);
+  }
+  return out.sort();
+};
+const safeName = (n) => /^([\w-]+~)?prise-[\w-]+$/.test(n) ? n : null;
+const priseDir = (n) => path.join(root, ...n.split('~'));
+const rendu = (n) => {
+  const local = path.join(priseDir(n), 'livrable', 'video.mp4');
+  if (exists(local) || !LIVRABLES) return local;
+  const [serie, prise] = n.includes('~') ? n.split('~') : [path.basename(root), n];
+  return path.join(LIVRABLES, `${serie}-${prise}`, 'video.mp4');
+};
 
 // Regroupe les mots en phrases (pause > 0,6 s, comme outils/phrases.mjs) et croise avec config.cuts / segments.json.
 function analyse(name) {
-  const dir = path.join(root, name);
+  const dir = priseDir(name);
   const cfg = readJson(path.join(dir, 'config.json'));
   const words = readJson(path.join(dir, 'projet', 'transcript.json'));
   const segFile = path.join(dir, 'projet', 'segments.json');
@@ -49,7 +69,7 @@ function analyse(name) {
   const dur = segs.length ? +(segs.at(-1).outStart + segs.at(-1).dur).toFixed(1) : null;
   return {
     name, titre: cfg.titre || name, rush: cfg.rush, dureeMontee: dur,
-    hasRendu: exists(path.join(dir, 'livrable', 'video.mp4')),
+    hasRendu: exists(rendu(name)),
     hasRush: exists(path.join(dir, 'projet', cfg.rush || '')),
     phrases,
   };
@@ -86,8 +106,8 @@ http.createServer((req, res) => {
     if (p === '/api/banque') return json(res, { clips: listDir(BANQUE), ecrans: listDir(ECRANS) });
     if ((m = p.match(/^\/media\/prise\/([^/]+)\/(rush|rendu)$/))) {
       const n = safeName(m[1]); if (!n) return json(res, {}, 404);
-      const dir = path.join(root, n);
-      return sendFile(req, res, m[2] === 'rendu' ? path.join(dir, 'livrable', 'video.mp4') : path.join(dir, 'projet', readJson(path.join(dir, 'config.json')).rush));
+      const dir = priseDir(n);
+      return sendFile(req, res, m[2] === 'rendu' ? rendu(n) : path.join(dir, 'projet', readJson(path.join(dir, 'config.json')).rush));
     }
     if ((m = p.match(/^\/media\/(clips|ecrans)\/([^/]+)$/))) return sendFile(req, res, path.join(m[1] === 'clips' ? BANQUE : ECRANS, path.basename(m[2])));
     res.writeHead(404); res.end('introuvable');
