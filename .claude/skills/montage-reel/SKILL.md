@@ -15,7 +15,7 @@ Outils : HyperFrames (skills `hyperframes`, `hyperframes-cli`, `media-use`, `hyp
 
 > Transformer une vidéo brute filmée face caméra en reel vertical 9/16 prêt à publier.
 
-16:9 si dooc le dit. Comment : `npx hyperframes init <nom> --video <rush> --resolution portrait --skip-skills --skip-transcribe --non-interactive` (`landscape` pour du 16:9 ; `--skip-skills`, sinon les skills sont réinstallés en global). Lire `charte.md` ; vide → charte neutre sobre et le signaler dans le rapport.
+16:9 si dooc le dit. Comment : `npx hyperframes init <nom> --video <rush> --resolution portrait --skip-skills --skip-transcribe --non-interactive` (`landscape` pour du 16:9 ; `--skip-skills`, sinon les skills sont réinstallés en global). Lire `charte.md` ; vide → charte neutre sobre et le signaler dans le rapport. « style <nom> » dans la consigne → appliquer aussi `styles/<nom>/STYLE.md` (skill `style-reel`), section « Pour montage-reel ».
 
 ## 1. Transcription
 
@@ -70,7 +70,7 @@ Retour de dooc (2026-12-01) : jamais seulement sa tête avec un texte. Il faut t
 - maquettes « démo » faites en HTML (message vocal, appel, écran de virement, règle à retenir), qui reprennent les mots dits sans rien inventer.
 Viser au moins un tiers du temps illustré, jamais pendant l'accroche, avec de la vidéo nue entre deux éléments. Gabarits : `test-pitch/outils/illus.mjs` (`photo`, `texte` = carte kicker/gros titre/ligne, `clip` = clip de la banque muet plein écran ; `build.mjs` en fait un proxy 1080×1920 dans `projet/assets/clips`, ralenti si le clip est plus court que le plan). Photos CC0 Wikimedia : si `thumb/?full_size=true` renvoie 400, télécharger `https://commons.wikimedia.org/wiki/Special:FilePath/<fichier>?width=1600` (User-Agent générique ; convertit aussi les .tif).
 
-Retour de dooc (2026-12-02) : la limite de trois clips saute quand dooc le dit (« partout où ça colle ») ; les autres règles restent (jamais pendant l'accroche, choisis d'après le nom de fichier, vidéo nue entre deux éléments, clips toujours muets). Les clips de la banque sont filmés au téléphone en vertical (métadonnée de rotation : ffprobe annonce 3840×2160). Nom de fichier vague (« sans-description ») : une seule planche contact (3 images par clip). Économie : au plus 2 planches contact par montage, pas d'image par image.
+Retour de dooc (2026-12-02) : la limite de trois clips saute quand dooc le dit (« partout où ça colle ») ; les autres règles restent (jamais pendant l'accroche, choisis d'après le nom de fichier, vidéo nue entre deux éléments, clips toujours muets). Les clips de la banque sont filmés au téléphone en vertical (métadonnée de rotation : ffprobe annonce 3840×2160). *[adapté]* « Choisis-les d'après leur nom de fichier » → d'après l'**index de la banque** (skill `banque`) : `node test-pitch/outils/banque-index.mjs` d'abord (nouveaux fichiers, à étiqueter), puis `grep` dans `banque/index.md` avec les mots de la phrase ; lire la planche `banque/.planches/<id>.jpg` des 2 ou 3 meilleurs seulement. Respecter `debut_propre` et `defauts` (son parasite : clip muet de toute façon). Après livraison, ajouter la prise dans `utilise` puis `--md`. Économie : au plus 2 planches lues par montage hors index, pas d'image par image.
 
 Dossier : `\\192.168.1.252\video-ia\banque\musique` et `banque\clips` (au lieu de son Drive ; voir « Où vivent les fichiers »). Bruitages : `banque\sons`, sinon Openverse en CC0/CC BY via `npx hyperframes media-use resolve --type sfx` (crédits CC BY → rapport). Ne jamais générer de musique sans que dooc l'ait demandé.
 

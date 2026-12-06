@@ -52,3 +52,13 @@ Les clips réutilisables entre prises pour illustrer.
 
 **Écrans** :
 Les captures OBS disponibles pour illustrer.
+
+**Index** (de la banque) :
+La liste de la banque avec une ligne par fichier (durée, orientation, étiquettes), qu'on cherche par grep. Tenue par le skill `banque`.
+
+**Style** :
+Les règles de montage mesurées sur un reel de quelqu'un d'autre (coupes, cadrage, sous-titres, son), rangées dans `styles/<nom>/`. Une source de la charte, jamais copiée entière.
+_Avoid_ : steal, template
+
+**Charte** :
+Les choix visuels propres à la chaîne de dooc (couleurs, polices, formes, règles d'habillage), dans `charte.md`, tirés de plusieurs styles.

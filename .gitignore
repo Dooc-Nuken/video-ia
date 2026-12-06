@@ -16,3 +16,12 @@ test-pitch/**/.*.fcproj.lock
 test-pitch/**/*.mkv
 test-pitch/**/assets/cc0/cand/
 test-pitch/prise1-174933/
+
+# banque : médias lourds hors git
+banque/**/*.mp4
+banque/**/*.jpg
+banque/**/*.mov
+banque/**/*.mkv
+
+# styles : mesures lourdes (planches, spectre), hors git
+styles/*/mesures/
