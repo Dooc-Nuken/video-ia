@@ -15,7 +15,7 @@ Outils : HyperFrames (skills `hyperframes`, `hyperframes-cli`, `media-use`, `hyp
 
 > Transformer une vidéo brute filmée face caméra en reel vertical 9/16 prêt à publier.
 
-16:9 si dooc le dit. Comment : `npx hyperframes init <nom> --video <rush> --resolution portrait --skip-skills --skip-transcribe --non-interactive` (`landscape` pour du 16:9 ; `--skip-skills`, sinon les skills sont réinstallés en global). Lire `charte.md` ; vide → charte neutre sobre et le signaler dans le rapport. « style <nom> » dans la consigne → appliquer aussi `styles/<nom>/STYLE.md` (skill `style-reel`), section « Pour montage-reel ».
+16:9 si dooc le dit. Comment : `npx hyperframes init <nom> --video <rush> --resolution portrait --skip-skills --skip-transcribe --non-interactive` (`landscape` pour du 16:9 ; `--skip-skills`, sinon les skills sont réinstallés en global). Lire `charte.md` (DA « points » : elle prévaut sur les sections 4, 5 et 6). « style <nom> » dans la consigne → appliquer aussi `styles/<nom>/STYLE.md` (skill `style-reel`), section « Pour montage-reel ».
 
 ## 1. Transcription
 
