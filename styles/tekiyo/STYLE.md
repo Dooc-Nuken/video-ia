@@ -48,7 +48,7 @@ Genre : avant / après de sites et de logos de petites entreprises, voix off de 
 
 ## Pour montage-reel
 À reprendre (format « avant / après » d'un site ou d'une interface, et plus largement quand dooc ne veut pas être à l'image) :
-- **Silhouette en points** à la place du face caméra : détourage du buste (`npx hyperframes remove-background`, déjà dans nos outils, pas encore testé pour ça) → tirage de points pondéré par la luminance, rendu canvas dans HyperFrames. À prototyper, c'est le seul élément vraiment nouveau. Règle le problème du regard détourné noté dans le CONTEXT.
+- **Silhouette en points** à la place du face caméra : détourage du buste (`npx hyperframes remove-background`, puis `test-pitch/outils/points.mjs`, testé le 07/12 sur 5,3 s du pitch) → tirage de points pondéré par la luminance, rendu canvas dans HyperFrames. Limite : un objet sombre collé au cou reste un peu dans le masque → filmer devant un mur vide. Règle le problème du regard détourné noté dans le CONTEXT.
 - Sous-titres 1 à 3 mots, grotesque fine, noir, sans bandeau : l'opposé du style Melvynx. À mettre en concurrence dans la charte.
 - Calques de maquette (grille rouge en pointillés, cotes) sur les captures : faisable en HTML par-dessus une capture Playwright.
 - Construction de logo cotée : faisable en SVG animé (stroke-dashoffset), mais coûteux à la main ; seulement si un sujet le demande.
