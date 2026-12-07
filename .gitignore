@@ -28,3 +28,6 @@ styles/*/mesures/
 
 # essais jetables
 test-pitch/essais/
+
+# montages créés par Atelier vidéo (rush, config et rendu ; copie sur le NAS)
+/montages/

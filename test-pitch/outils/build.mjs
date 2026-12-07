@@ -53,6 +53,10 @@ const PAUSE = 0.5;      // au-delà : silence raccourci
 const KEEP_LEAD = cfg.lead ?? 0.2; // silence gardé avant la reprise
 const KEEP_TAIL = cfg.tail ?? 0.2; // silence gardé après le dernier mot (retour dooc : couper dès la fin du mot, il regarde son texte)
 const CUT_MARGIN = 0.1; // marge autour d'un mot au bord d'une coupe (~80 ms mini)
+// Rognage (config.rognes : [{ from, to, debut, fin }]) : from/to = premier et dernier mot gardés d'un passage,
+// debut/fin = secondes ajoutées (+) ou retirées (−) à ce bord. Même calcul dans atelier-video/ui/plans.js.
+const rogneDebut = new Map(), rogneFin = new Map();
+for (const r of cfg.rognes || []) { if (r.debut) rogneDebut.set(r.from, r.debut); if (r.fin) rogneFin.set(r.to, r.fin); }
 const segs = [];
 let cur = null;
 kept.forEach((w, k) => {
@@ -60,15 +64,16 @@ kept.forEach((w, k) => {
   const prevWord = words[w.i - 1];
   const afterCut = prevKept && prevKept.i !== w.i - 1;
   const bigGap = prevKept && w.start - prevKept.end > PAUSE;
-  if (!cur || afterCut || bigGap) {
+  const colle = !!prevKept && !afterCut && !bigGap && (rogneDebut.has(w.i) || rogneFin.has(prevKept.i)); // plan séparé seulement pour être rogné
+  if (!cur || afterCut || bigGap || colle) {
     if (cur) segs.push(cur);
     let lead;
     if (!prevWord) lead = Math.min(0.15, w.start);
     else {
       const g = Math.max(0, w.start - prevWord.end);
-      lead = afterCut ? Math.min(CUT_MARGIN, g / 2) : Math.min(KEEP_LEAD, g / 2);
+      lead = colle ? g / 2 : afterCut ? Math.min(CUT_MARGIN, g / 2) : Math.min(KEEP_LEAD, g / 2);
     }
-    cur = { first: w.i, last: w.i, srcStart: w.start - lead, afterCut: !!afterCut };
+    cur = { first: w.i, last: w.i, srcStart: w.start - lead, afterCut: !!afterCut, ...(colle && { colle }) };
   }
   cur.last = w.i;
 });
@@ -82,9 +87,16 @@ segs.forEach((s, n) => {
   else {
     const g = Math.max(0, nextW.start - lastW.end);
     const cutAfter = nextSeg && nextSeg.afterCut;
-    tail = cutAfter ? Math.min(CUT_MARGIN, g / 2) : Math.min(KEEP_TAIL, g / 2);
+    tail = nextSeg?.colle ? g / 2 : cutAfter ? Math.min(CUT_MARGIN, g / 2) : Math.min(KEEP_TAIL, g / 2);
   }
   s.srcEnd = lastW.end + tail;
+});
+// Un bord rallongé ne déborde jamais sur le plan voisin (sinon on entend deux fois le même son)
+segs.forEach((s, n) => {
+  const d = rogneDebut.get(s.first) || 0, f = rogneFin.get(s.last) || 0;
+  if (d) s.srcStart = Math.max(0, d > 0 && n ? Math.min(s.srcStart, Math.max(s.srcStart - d, segs[n - 1].srcEnd)) : s.srcStart - d);
+  if (f) s.srcEnd = f > 0 && segs[n + 1] ? Math.max(s.srcEnd, Math.min(s.srcEnd + f, segs[n + 1].srcStart)) : s.srcEnd + f;
+  if (d || f) s.srcEnd = Math.max(s.srcEnd, s.srcStart + 2 / 30);
   // durée calée sur un nombre entier d'images (30 i/s) : pas de dérive image/son au fil des plans
   s.srcEnd = Math.min(rushDur, s.srcStart + Math.round((s.srcEnd - s.srcStart) * 30) / 30);
 });
@@ -117,7 +129,9 @@ if (!noFfmpeg) {
   });
   fs.writeFileSync(path.join(tmp, 'liste.txt'), list.join('\n'));
   // Voix : passe-haut 80 Hz (basses parasites), creux 320 Hz (effet pièce), +2,5 dB à 3 kHz (clarté téléphone), de-esser, -14 LUFS / -1,5 dBTP
-  const voice = 'highpass=f=80,equalizer=f=320:t=q:w=1:g=-2.5,equalizer=f=3000:t=q:w=1:g=2.5,deesser=i=0.4,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
+  // config.son change ces valeurs (souffle : débruitage en dB, 0 = aucun) ; mêmes valeurs d'origine dans atelier-video/ui/reglages.js
+  const son = { graves: 80, piece: 2.5, clarte: 2.5, siffle: 0.4, souffle: 0, ...cfg.son };
+  const voice = [`highpass=f=${son.graves}`, son.souffle > 0 && `afftdn=nr=${son.souffle}:nf=-50:tn=1`, `equalizer=f=320:t=q:w=1:g=${-son.piece}`, `equalizer=f=3000:t=q:w=1:g=${son.clarte}`, son.siffle > 0 && `deesser=i=${son.siffle}`, 'loudnorm=I=-14:TP=-1.5:LRA=11', 'aresample=48000'].filter(Boolean).join(',');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'liste.txt'), '-af', voice,
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', path.join(proj, 'montage.mp4')], { stdio: 'inherit' });
 }
@@ -184,9 +198,13 @@ groups.forEach((gg, n) => {
 const KW = new Set(cfg.keywords.map((x) => x.toUpperCase()));
 const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const grade = JSON.parse(fs.readFileSync(path.join(proj, 'grades.json'), 'utf8')).find((x) => x.label === 'moyen').grading;
+// config.image : { exposure, contrast, temperature, vibrance } à la place de ceux de « moyen »
+if (cfg.image) grade.adjust = { ...grade.adjust, ...cfg.image };
 const capHtml = groups.map((gg, n) => `        <div class="cap" id="g${n}" data-layout-allow-safe-zone>${gg.map((w, j) => `<span class="w${KW.has(w.text.toUpperCase()) || KW.has(bare(w.text).toUpperCase()) ? ' kw' : ''}" id="g${n}w${j}">${esc(w.text)}</span>`).join(' ')}</div>`).join('\n');
 // Illustrations (config.illus : { from, to, kind, src?, steps? } en index de mots)
-const outOfWord = (i) => toOut(words[i].start);
+// Un mot rogné n'est plus dans un plan : on prend le début du plan suivant
+const versOut = (src) => toOut(src) ?? segs.find((s) => s.srcStart > src)?.outStart ?? total;
+const outOfWord = (i) => versOut(words[i].start);
 // Clips de la banque (kind "clip", champ `clip` = nom de fichier) : proxy muet 1080x1920 dans projet/assets/clips
 const banque = path.resolve(dir, cfg.banque ?? '../../banque/clips');
 for (const x of cfg.illus || []) {
@@ -201,7 +219,11 @@ for (const x of cfg.illus || []) {
   x.src = rel;
   x.clipDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).toString());
 }
-const spans = (cfg.illus || []).map((x) => ({ t0: Math.max(0, toOut(words[x.from].start) - 0.1), t1: Math.min(total, toOut(words[x.to].end) + 0.15) }));
+// Champs `debut` / `fin` d'une illustration : secondes en plus (+) ou en moins (−) à l'apparition et à la fermeture
+const spans = (cfg.illus || []).map((x) => {
+  const t0 = Math.max(0, versOut(words[x.from].start) - 0.1 - (x.debut || 0));
+  return { t0, t1: Math.min(total, Math.max(t0 + 0.4, versOut(words[x.to].end) + 0.15 + (x.fin || 0))) };
+});
 // Deux inserts à moins de 0,5 s : le premier dure jusqu'au fondu du second (pas de visage qui clignote entre deux)
 spans.forEach((s, k) => { const n = spans[k + 1]; if (n && n.t0 - s.t1 < 0.5) s.t1 = Math.min(total, n.t0 + 0.3); });
 const illus = (cfg.illus || []).map((x, k) => ILL.render({ ...x, id: `il${k}`, ...spans[k], at: outOfWord }));
