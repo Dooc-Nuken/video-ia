@@ -55,7 +55,7 @@ ${notes}
 
 - **Retranscription du rendu** comparée au texte gardé : ${c.communs}/${c.attendus} mots retrouvés (${c.taux} %). Écarts : ${c.manquants.map((x) => x.mot).join(', ') || 'aucun'} → ${c.enTrop.map((x) => x.mot).join(', ') || 'aucun'}. Ce sont surtout des variantes de reconnaissance sur les mots incertains ci-dessus, pas des mots mangés. Aucune coupe oubliée repérée.
 - **Images** : planches \`hyperframes snapshot\` relues ; les sous-titres ne couvrent pas le visage, aucun élément sous les sous-titres (il n'y en a pas d'autre).
-- **Volume** : ${c.I} LUFS intégré, crête ${c.TP} dBFS (cible −14 LUFS, ≤ −1 dBTP).
+- **Volume** : ${c.I} LUFS intégré, crête ${c.TP} dBFS (cible −13 LUFS, ≤ −1 dBTP).
 `;
 fs.writeFileSync(path.join(dir, 'livrable', 'rapport.md'), md);
 console.log('ok');

@@ -120,10 +120,12 @@ function sousTitrer(C, groups) {
 function traiterVoix(C) {
   // Voix (mêmes réglages que la chaîne ffmpeg de build.mjs) : effets de piste sur A1, modifiables dans le mixeur
   C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'highpass', slot: 0 } });
-  C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 0, params: { cutoff: 80 } } });
+  C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 0, params: { cutoff: 120 } } });
   C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'parametric_eq', slot: 1 } });
-  C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 1, params: { b1_freq: 320, b1_gain: -2.5, b1_q: 1, b4_freq: 3000, b4_gain: 2.5, b4_q: 1 } } });
+  C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 1, params: { low_freq: 200, low_gain: -4, b1_freq: 320, b1_gain: -2.5, b1_q: 1, b4_freq: 3000, b4_gain: 4, b4_q: 0.8, high_freq: 7000, high_gain: 1.5 } } });
   C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'deesser', slot: 2 } });
+  C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'dynamics_rack', slot: 3 } });
+  C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 3, params: { comp_threshold: -24, comp_ratio: 3, comp_attack: 5, comp_release: 80, comp_makeup: 4 } } });
 }
 
 /**

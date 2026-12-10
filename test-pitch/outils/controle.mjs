@@ -12,15 +12,23 @@ const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
 const env = { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' };
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', env, maxBuffer: 1 << 26, shell: cmd === 'npx', ...opts });
 
-// 1. Livrable vidéo : image du rendu HyperFrames, son = rendu remesuré (cible -14 LUFS, crête <= -1 dBTP)
+// 1. Livrable vidéo : image du rendu HyperFrames, son = rendu remesuré (cible -13 LUFS, crête <= -1 dBTP)
+// Deux passes : on mesure, on applique le gain manquant puis un limiteur ; le limiteur mange un peu de volume, donc on remesure
+// et on corrige une fois. (Avant : loudnorm en une passe à -14, qui tombait à côté et sonnait bas sur téléphone, retour du 10/12.)
+const CIBLE = -13;
 const video = path.join(liv, 'video.mp4');
-sh('ffmpeg', ['-v', 'error', '-y', '-i', path.join(proj, 'rendu.mp4'), '-c:v', 'copy', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', video]);
+const mesure = (f) => {
+  const eb = spawnSync('ffmpeg', ['-hide_banner', '-i', f, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stderr;
+  const summary = eb.slice(eb.lastIndexOf('Summary:'));
+  return { I: +(summary.match(/I:\s+(-?[\d.]+) LUFS/) || [])[1], TP: +(summary.match(/Peak:\s+(-?[\d.]+) dBFS/) || [])[1] };
+};
+const livre = (gain) => sh('ffmpeg', ['-v', 'error', '-y', '-i', path.join(proj, 'rendu.mp4'), '-c:v', 'copy', '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:level=false,aresample=48000`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', video]);
+let gain = CIBLE - mesure(path.join(proj, 'rendu.mp4')).I;
+livre(gain);
 
 // 2. Volume
-const eb = spawnSync('ffmpeg', ['-hide_banner', '-i', video, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stderr;
-const summary = eb.slice(eb.lastIndexOf('Summary:'));
-const I = +(summary.match(/I:\s+(-?[\d.]+) LUFS/) || [])[1];
-const TP = +(summary.match(/Peak:\s+(-?[\d.]+) dBFS/) || [])[1];
+let { I, TP } = mesure(video);
+if (Math.abs(CIBLE - I) > 0.3) { gain += CIBLE - I; livre(gain); ({ I, TP } = mesure(video)); }
 
 // 3. Retranscription du rendu
 const ctl = path.join(proj, '.controle');
