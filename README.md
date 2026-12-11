@@ -4,7 +4,34 @@ Monter une vidéo face caméra avec Claude Code, sans logiciel de montage.
 
 On filme un rush au téléphone, ratés compris. Claude le monte d'une traite et livre une vidéo prête à poster (reel 9:16 ou vidéo 16:9), plus de quoi la retoucher à la main. Tout tourne en local : pas d'IA payante en dehors de l'abonnement Claude.
 
-## Ce que fait le montage
+## La chaîne, du téléphone à la publication
+
+1. **Tourner** : face caméra au téléphone, sans se soucier des ratés. Une phrase ratée se redit, le montage garde la dernière prise.
+2. **Ranger** : le rush arrive dans Immich (le serveur photo de la maison), dans un album « Montage - X », puis sur le NAS.
+3. **Monter** : Claude Code applique le skill `montage-reel` d'une traite, sans poser de questions. Voir la section suivante.
+4. **Relire** : une page de relecture montre chaque phrase du rush (gardée ou coupée, avec ses timecodes) à côté de la vidéo montée. On y écrit ses notes, puis un bouton les transforme en consignes à coller dans une nouvelle conversation Claude.
+5. **Corriger** : Claude corrige la vidéo **et** le skill. La même erreur ne revient pas au montage suivant.
+6. **Retoucher à la main**, si besoin : FilmCraft, ou la timeline XML dans Premiere, DaVinci Resolve ou Kdenlive.
+7. **Publier** : `publier.mjs` copie le livrable sur le NAS et envoie la vidéo dans l'album Immich « Montages finis ». On la partage ensuite par un lien public depuis le téléphone, même PC éteint. La mise en ligne sur les réseaux se fait encore à la main.
+
+Le montage et le rendu tournent sur le PC. Le NAS garde tout le reste : banque, projets, livrables.
+
+### Où on en est
+
+- Deux vidéos montées de bout en bout : un pitch « Voix IA » (1 min 37) et une présentation de la chaîne (8 min 26 de rush, 1 min 50 montée).
+- Coupes, étalonnage, sous-titres, son et contrôle marchent. Après le contrôle, 94 à 96 % des mots du rush se retrouvent dans la vidéo finie.
+- Les illustrations (photos CC0, maquettes HTML de vocal, d'appel ou de virement) remplissent environ 40 % du pitch.
+
+### Où on va
+
+- **La direction artistique « points »** (`charte.md`) : la silhouette devient un nuage de points, qui se relie en réseau puis dessine des schémas. Le visage n'apparaît jamais sur les vidéos publiques. Un essai de 9 s marche (`points.mjs`), mais il n'est pas encore branché dans `build.mjs`.
+- **Des schémas qui partent des mains** : suivre les doigts pour que le dessin naisse du geste. Il manque une prise de test, mains visibles devant un mur vide.
+- **Une vraie appli Windows**, Atelier vidéo, à la place de la page de relecture : monter un rush, relire, rogner à l'image près, ouvrir FilmCraft. Elle existe en version 0.3, dans un dépôt à part.
+- **Écrire le texte avant de tourner**, pour moins de reprises et un regard qui reste sur la caméra.
+- **Publication automatique** sur YouTube, Instagram et TikTok : piste, rien de fait.
+- **Plus loin** : des scènes 3D faites dans Blender par script, puis animées par un modèle vidéo (Seedance). Rien de branché pour l'instant.
+
+## Le skill de montage : `montage-reel`
 
 1. Transcription mot à mot, avec l'heure de chaque mot.
 2. Coupes : blancs, hésitations, faux départs. Quand une phrase est refaite, la dernière prise reste.
@@ -67,6 +94,21 @@ node test-pitch/outils/build.mjs test-pitch/prise-180136 --no-filmcraft
 ```
 
 Ensuite, demander à Claude de finir la prise : rendu, contrôle et livrable (sections 10 et 11 de `montage-reel`).
+
+## Copier un style de montage : `style-reel`
+
+On montre à Claude un reel qu'on aime. Il **mesure** son style au lieu de l'estimer à l'œil, puis il l'écrit noir sur blanc.
+
+1. **Récupérer le reel** : `yt-dlp` sur le lien (marche sur Instagram sans compte pour un reel public), ou un fichier local.
+2. **Mesurer** : `node test-pitch/outils/mesure-style.mjs <reel.mp4> styles/<nom>/mesures`. Le script sort le nombre de coupes, la longueur des plans, le volume, les silences, des planches d'images (2 par seconde) et le spectre du son.
+3. **Lire les planches** : mises en page, sous-titres (police, taille, place), habillage, accroche, fin, cadrage, étalonnage. Le spectre donne les bruitages, le tempo et le niveau de la musique.
+4. **Écrire `styles/<nom>/STYLE.md`** : une valeur par ligne, avec la mesure derrière. Une section « Pour montage-reel » dit ce qu'on reprend.
+5. **Appliquer** : dire « style `<nom>` » dans la consigne du montage. Le skill de montage suit alors ce `STYLE.md` en plus de ses règles.
+6. **Faire la charte** : avec 3 à 5 styles mesurés, Claude écrit `charte.md`. Il prend ce qui revient d'un style à l'autre, jamais un style entier.
+
+On s'inspire, on ne copie pas : on garde les règles, pas la palette ni les tics. Deux styles sont déjà mesurés dans `styles/` : `melvynx` (face caméra rapide) et `tekiyo` (narrateur en nuage de points, sans visage). Le second a donné la direction artistique « points ».
+
+Deux skills HeyGen vont plus loin dans la copie : `reverse-any-video` refait une vidéo image par image en projet modifiable, `style-sampling` fait un nouvel épisode dans un style connu (explainer collage, finance, science animée…).
 
 ## Les skills
 
