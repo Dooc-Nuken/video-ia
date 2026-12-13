@@ -31,3 +31,10 @@ test-pitch/essais/
 
 # montages créés par Atelier vidéo (rush, config et rendu ; copie sur le NAS)
 /montages/
+
+# Prises personnelles (visage, voix, transcriptions) : jamais dans le dépôt public
+test-pitch/prise-*/
+# Captures des reels étudiés : elles appartiennent à leurs auteurs
+styles/*/images/
+# Cache HyperFrames (chemins locaux)
+demo/.hyperframes/

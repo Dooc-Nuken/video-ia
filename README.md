@@ -87,13 +87,7 @@ Ouvrir Claude Code à la racine du dépôt, puis lui dire :
 
 Il enchaîne tout sans poser de questions et liste ses doutes dans `rapport.md`. On relit à la fin, on donne ses retours, il corrige la vidéo et le skill.
 
-Pour rejouer un montage déjà fait : `test-pitch/prise-180136/` contient la configuration et la transcription du pitch « Voix IA » (1 min 37). Il manque seulement le rush (572 Mo, hors git) : le demander à dooc, le poser dans `test-pitch/prise-180136/projet/`, puis lancer :
-
-```bash
-node test-pitch/outils/build.mjs test-pitch/prise-180136 --no-filmcraft
-```
-
-Ensuite, demander à Claude de finir la prise : rendu, contrôle et livrable (sections 10 et 11 de `montage-reel`).
+Le dépôt ne contient pas de rush d'exemple : filmez-vous une minute au téléphone pour essayer.
 
 ## Copier un style de montage : `style-reel`
 
@@ -106,7 +100,7 @@ On montre à Claude un reel qu'on aime. Il **mesure** son style au lieu de l'est
 5. **Appliquer** : dire « style `<nom>` » dans la consigne du montage. Le skill de montage suit alors ce `STYLE.md` en plus de ses règles.
 6. **Faire la charte** : avec 3 à 5 styles mesurés, Claude écrit `charte.md`. Il prend ce qui revient d'un style à l'autre, jamais un style entier.
 
-On s'inspire, on ne copie pas : on garde les règles, pas la palette ni les tics. Deux styles sont déjà mesurés dans `styles/` : `melvynx` (face caméra rapide) et `tekiyo` (narrateur en nuage de points, sans visage). Le second a donné la direction artistique « points ».
+On s'inspire, on ne copie pas : on garde les règles, pas la palette ni les tics. Deux styles sont déjà mesurés dans `styles/` : `melvynx` (face caméra rapide) et `tekiyo` (narrateur en nuage de points, sans visage). Le second a donné la direction artistique « points ». Les captures des reels restent hors du dépôt : elles appartiennent à leurs auteurs.
 
 Deux skills HeyGen vont plus loin dans la copie : `reverse-any-video` refait une vidéo image par image en projet modifiable, `style-sampling` fait un nouvel épisode dans un style connu (explainer collage, finance, science animée…).
 
@@ -134,7 +128,7 @@ styles/            styles mesurés (melvynx, tekiyo)
 banque/            clips, musique, sons (fichiers lourds hors git)
 test-pitch/
   outils/          scripts du montage (build, contrôle, points, rapport…)
-  prise-*/         une prise par dossier : config.json, projet, livrable
+  prise-*/         une prise par dossier : config.json, projet, livrable (hors git)
 demo/              premier essai HyperFrames (npm run render)
 ```
 
@@ -152,3 +146,11 @@ Ces parties ne marcheront pas telles quelles ailleurs. Demander à Claude de les
 - `publier.mjs`, qui copie le livrable sur le NAS et l'envoie dans Immich ;
 - `outils/page/`, la page de relecture servie par le NAS ;
 - le chemin de `filmcraft-cli` (variable `FILMCRAFT_CLI` pour le changer).
+
+## Licence
+
+Code et skills maison : licence MIT, voir `LICENSE`.
+
+Les skills HyperFrames (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`) viennent de [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes), sous licence Apache 2.0 : voir `.claude/skills/LICENSE-hyperframes.txt`.
+
+Les règles citées dans `montage-reel` sont celles de Pierre Money, tirées de sa vidéo « Comment Claude peut monter vos vidéos comme un pro » (15/11/2026). Elles restent à leur auteur.

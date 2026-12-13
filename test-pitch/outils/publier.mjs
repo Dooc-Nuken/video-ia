@@ -64,6 +64,6 @@ console.log(`Immich : ${up.status} (${up.id})`);
 if (legende) await api(`/assets/${up.id}`, { method: 'PUT', json: { description: legende } });
 
 let album = (await api('/albums')).find((a) => a.albumName === ALBUM);
-if (!album) album = await api('/albums', { method: 'POST', json: { albumName: ALBUM, description: 'Vidéos montées, prêtes à partager (lien public via photos.example.com)' } });
+if (!album) album = await api('/albums', { method: 'POST', json: { albumName: ALBUM, description: 'Vidéos montées, prêtes à partager par lien public' } });
 await api(`/albums/${album.id}/assets`, { method: 'PUT', json: { ids: [up.id] } });
 console.log(`Album « ${ALBUM} » : ${album.id}`);
