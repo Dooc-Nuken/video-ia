@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const OUTIL = path.join(path.dirname(fileURLToPath(import.meta.url)), 'publier.mjs');
@@ -33,8 +34,61 @@ test('nom avec /, \\ ou .. : refusé avant toute copie', () => {
   }
 });
 
-test('nom sans séparateur ni .. : la publication suit son cours', () => {
+test('nom sans séparateur ni .. : la publication suit son cours', async () => {
+  const f = await fauxImmich(200);
   const c = contexte();
-  c.publier('ma-video.v2');
+  cle(c, 'abc');
+  await publierAsync(c, { IMMICH_URL: f.url }, 'ma-video.v2');
+  f.close();
   assert.ok(fs.existsSync(path.join(c.nas, 'livrables', 'ma-video.v2', 'video.mp4')));
+});
+
+// Lancement asynchrone : le faux Immich de ce processus doit pouvoir répondre pendant la publication.
+const publierAsync = (c, env, nom = 'essai') => new Promise((ok) => {
+  const p = spawn(process.execPath, [OUTIL, c.dir, nom], { env: { ...c.env, ...env } });
+  let stderr = '';
+  p.stderr.on('data', (d) => { stderr += d; });
+  p.on('close', (status) => ok({ status, stderr }));
+});
+// Faux Immich : `ping` = code de réponse de /api/server/ping ; le reste répond 500.
+async function fauxImmich(ping) {
+  const s = http.createServer((req, res) => { res.writeHead(req.url === '/api/server/ping' ? ping : 500, { 'content-type': 'application/json' }); res.end(req.url === '/api/server/ping' && ping === 200 ? '{"res":"pong"}' : '{}'); });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  return { url: `http://127.0.0.1:${s.address().port}`, close: () => { s.closeAllConnections(); s.close(); } };
+}
+const cle = (c, valeur) => { fs.mkdirSync(path.join(c.home, '.config', 'immich'), { recursive: true }); fs.writeFileSync(path.join(c.home, '.config', 'immich', 'api-key'), valeur); };
+
+test('clé API absente ou vide : message clair, aucune copie', async () => {
+  for (const valeur of [null, '', '  \n']) {
+    const c = contexte();
+    if (valeur !== null) cle(c, valeur);
+    const r = await publierAsync(c);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /clé API Immich/i);
+    assert.doesNotMatch(r.stderr, /ENOENT|at file:/);
+    assert.deepEqual(contenu(c.nas), []);
+  }
+});
+
+test('Immich en erreur ou injoignable : message clair, aucune copie', async () => {
+  const f = await fauxImmich(503);
+  for (const url of [f.url, 'http://127.0.0.1:9']) {
+    const c = contexte();
+    cle(c, 'abc');
+    const r = await publierAsync(c, { IMMICH_URL: url });
+    assert.notEqual(r.status, 0, url);
+    assert.match(r.stderr, /Immich/, url);
+    assert.doesNotMatch(r.stderr, /at file:|TypeError/, url);
+    assert.deepEqual(contenu(c.nas), [], url);
+  }
+  f.close();
+});
+
+test('Immich répond au ping : les copies commencent', async () => {
+  const f = await fauxImmich(200);
+  const c = contexte();
+  cle(c, 'abc');
+  await publierAsync(c, { IMMICH_URL: f.url });
+  f.close();
+  assert.ok(fs.existsSync(path.join(c.nas, 'livrables', 'essai', 'video.mp4')));
 });

@@ -22,6 +22,18 @@ const liv = path.join(dir, 'livrable');
 const video = path.join(liv, 'video.mp4');
 if (!fs.existsSync(video)) throw new Error(`pas de ${video}`);
 
+// 0. Immich d'abord : clé lue et serveur joignable, sinon rien n'est copié (publication à moitié faite)
+const cleFichier = path.join(os.homedir(), '.config/immich/api-key');
+const key = (() => { try { return fs.readFileSync(cleFichier, 'utf8').trim(); } catch { return ''; } })();
+if (!key) { console.error(`Clé API Immich absente ou vide (${cleFichier}). Rien n'a été copié.`); process.exit(1); }
+try {
+  const r = await fetch(IMMICH + '/api/server/ping', { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(`réponse ${r.status}`);
+} catch (e) {
+  console.error(`Immich injoignable (${IMMICH}/api/server/ping) : ${e.cause?.code || e.message}. Rien n'a été copié.`);
+  process.exit(1);
+}
+
 // 1. Copie du livrable sur le NAS
 const dest = path.join(NAS, 'livrables', nom);
 fs.cpSync(liv, dest, { recursive: true });
@@ -49,7 +61,6 @@ console.log(`Projet : ${projDest} (${copies} fichier(s) copié(s))`);
 if (fs.existsSync(path.join(dir, 'projet', 'montage.fcproj'))) console.log(`FilmCraft : ${path.join(projDest, 'projet', 'montage.fcproj')}`);
 
 // 2. Envoi dans Immich
-const key = fs.readFileSync(path.join(os.homedir(), '.config/immich/api-key'), 'utf8').trim();
 const api = async (p, opt = {}) => {
   const r = await fetch(IMMICH + '/api' + p, { ...opt, headers: { 'x-api-key': key, ...(opt.json ? { 'content-type': 'application/json' } : {}), ...opt.headers }, body: opt.json ? JSON.stringify(opt.json) : opt.body });
   if (!r.ok) throw new Error(`${p} → ${r.status} ${await r.text()}`);
