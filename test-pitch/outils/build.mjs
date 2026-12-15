@@ -10,6 +10,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as ILL from './illus.mjs';
 import * as FC from './fcproj.mjs';
+import { npx, ligneConcat, urlFichier } from './commandes.mjs';
 
 const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
@@ -153,7 +154,7 @@ if (!noFfmpeg) {
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', s.srcStart.toFixed(3), '-i', rush, '-t', s.dur.toFixed(3),
       '-vf', 'fps=30', '-af', `aresample=48000,afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, s.dur - 0.012).toFixed(3)}:d=0.012`,
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', f], { stdio: 'inherit' });
-    list.push(`file '${f.replace(/\\/g, '/')}'`);
+    list.push(ligneConcat(f));
   });
   fs.writeFileSync(path.join(tmp, 'liste.txt'), list.join('\n'));
   // Voix : passe-haut 120 Hz et -4 dB sous 200 Hz (graves que le haut-parleur d'un téléphone ne joue pas), creux 320 Hz (effet pièce),
@@ -352,7 +353,7 @@ fs.writeFileSync(path.join(liv, 'sous-titres.srt'), groups.map((gg, n) => `${n +
 // ---------- 8. Timeline FCP7 XML (xmeml) vers le rush d'origine ----------
 const FPS = 30;
 const fr = (x) => Math.round(x * FPS);
-const rushUrl = 'file://localhost/' + rush.replace(/\\/g, '/').replace(/ /g, '%20');
+const rushUrl = urlFichier(rush);
 const rate = `<rate><timebase>${FPS}</timebase><ntsc>FALSE</ntsc></rate>`;
 const fileDef = `<file id="rush"><name>${cfg.rush}</name><pathurl>${rushUrl}</pathurl>${rate}<duration>${fr(rushDur)}</duration><media><video><samplecharacteristics><width>1080</width><height>1920</height></samplecharacteristics></video><audio><channelcount>1</channelcount></audio></media></file>`;
 // Bornes en images entières : chaque plan finit où le suivant commence (sinon un arrondi les fait chevaucher d'une image)
@@ -390,7 +391,7 @@ if (!noFilmcraft && !fs.existsSync(FC.CLI)) console.warn(`FilmCraft absent (${FC
 else if (!noFilmcraft) {
   const habMov = path.join(proj, 'habillage.mov');
   if (habHtml && (!fs.existsSync(habMov) || fs.statSync(habMov).mtimeMs < fs.statSync(habFile).mtimeMs)) {
-    execFileSync('npx', ['--yes', 'hyperframes@0.10.4', 'render', proj, '-c', 'habillage.html', '--format', 'mov', '-o', habMov], { stdio: 'inherit', shell: true });
+    npx(['--yes', 'hyperframes@0.10.4', 'render', proj, '-c', 'habillage.html', '--format', 'mov', '-o', habMov], { stdio: 'inherit' });
   }
   const bak = FC.sauverRetouches(proj, segAvantMs, { ecraser: ecraserFilmcraft });
   if (bak) console.log(`Projet FilmCraft retouché : copie gardée dans ${bak}`);
