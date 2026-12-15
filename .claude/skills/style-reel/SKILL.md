@@ -17,14 +17,16 @@ Sorties :
 
 ## 1. Récupérer le reel
 
-- `yt-dlp -o "//192.168.1.252/video-ia/references/<nom>/<id>.%(ext)s" "<url>"` (marche sur Instagram sans compte pour un reel public). Bloqué : demander le fichier à dooc.
-- Un fichier local : le copier dans `references/<nom>/` sur le NAS.
+- `yt-dlp -o "<travail>/references/<nom>/<id>.%(ext)s" "<url>"` (marche sur Instagram sans compte pour un reel public). Bloqué : demander le fichier à dooc.
+- Un fichier local : le copier dans `references/<nom>/` du dossier de travail.
+
+`<travail>` : le dossier de travail (voir config.local.json, `dossierTravail`).
 - Un seul reel peut être l'exception : 2 ou 3 du même compte si dooc en donne.
 
 ## 2. Mesurer
 
 ```bash
-node test-pitch/outils/mesure-style.mjs "//192.168.1.252/video-ia/references/<nom>/<id>.mp4" styles/<nom>/mesures
+node test-pitch/outils/mesure-style.mjs "<travail>/references/<nom>/<id>.mp4" styles/<nom>/mesures
 ```
 
 Le script écrit `mesures.md` : format, changements d'image par 10 s, longueur des plans, volume (LUFS), silences restants. Il fait aussi les planches (2 images/s) et le spectre. Les chiffres de coupes guident, **les planches tranchent** : un face caméra qui garde le visage d'un plan à l'autre et des animations d'habillage brouillent la détection.

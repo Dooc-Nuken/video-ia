@@ -1,0 +1,10 @@
+{
+  "dossierTravail": "//192.168.1.252/video-ia",
+  "immich": {
+    "url": "http://192.168.1.111:2283",
+    "album": "Montages finis"
+  },
+  "filmcraftCli": "C:/Program Files/ArtCraft/FilmCraft/filmcraft-cli.exe",
+  "relecture": "http://192.168.1.252:8765",
+  "rushes": ["//192.168.1.252/rushes", "//192.168.1.252/montages"]
+}

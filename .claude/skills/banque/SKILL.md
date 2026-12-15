@@ -7,7 +7,7 @@ description: Tenir l'index de la banque (clips, photos, écrans OBS, musique, so
 
 Idée reprise du skill `/broll` de Melvynx (`github.com/Melvynx/video-agent-skills`, MIT). La banque est lue **une fois** ; ensuite chaque montage trouve « établi électronique » par un grep, sans ouvrir de vidéo.
 
-Commandes depuis `~/git/video-ia`. Tout vit sur le NAS (`//192.168.1.252/video-ia`, autre racine : `VIDEO_IA=...`) :
+Commandes depuis `~/git/video-ia`. Tout vit dans le dossier de travail (voir config.local.json, `dossierTravail` ; noté `<travail>` ci-dessous) :
 
 ```text
 banque/clips, banque/musique, banque/sons, ecrans/   les fichiers, jamais déplacés ni modifiés
@@ -35,8 +35,8 @@ banque/.etiquettes/lot-NN.json  les étiquettes écrites
 ## Chercher
 
 ```bash
-grep -i -E "électronique|arduino|établi" //192.168.1.252/video-ia/banque/index.md
-grep -i "ram" //192.168.1.252/video-ia/banque/index.md | grep -v "flou"
+grep -i -E "électronique|arduino|établi" <travail>/banque/index.md
+grep -i "ram" <travail>/banque/index.md | grep -v "flou"
 ```
 
 Mots de ce que l'image doit montrer, synonymes joints par `|`. Classer : colle à la phrase, puis jamais utilisé, puis vertical (reel), puis sans défaut. Lire ensuite la planche des 2 ou 3 meilleurs : les étiquettes aident à trouver, seuls les yeux valident. Rien ne colle → la banque manque de cette image : le dire dans le rapport, ne jamais prendre un clip au hasard.
