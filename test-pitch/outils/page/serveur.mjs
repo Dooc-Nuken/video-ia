@@ -77,14 +77,24 @@ function analyse(name) {
 
 const listDir = (d) => { try { return fs.readdirSync(d).filter((f) => MIME[path.extname(f).toLowerCase()] && !/^(desktop\.ini|thumbs\.db)$/i.test(f)).sort(); } catch { return null; } };
 
+// Plage d'octets d'un en-tête Range : null (pas de plage lisible, on envoie tout), 'invalide' (réponse 416) ou { s, e } bornes incluses.
+function plage(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec((header || '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  let s, e;
+  if (!m[1]) { const n = +m[2]; if (n === 0) return 'invalide'; s = Math.max(0, size - n); e = size - 1; }
+  else { s = +m[1]; e = m[2] ? +m[2] : size - 1; if (e < s) return 'invalide'; e = Math.min(e, size - 1); }
+  return s >= size ? 'invalide' : { s, e };
+}
+
 function sendFile(req, res, file) {
   let st;
   try { st = fs.statSync(file); if (!st.isFile()) throw 0; } catch { res.writeHead(404); return res.end('introuvable'); }
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-  if (m) {
-    const s = m[1] ? +m[1] : Math.max(0, st.size - +m[2]);
-    const e = m[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1;
+  const r = plage(req.headers.range, st.size);
+  if (r === 'invalide') { res.writeHead(416, { 'Content-Range': `bytes */${st.size}`, 'Accept-Ranges': 'bytes' }); return res.end(); }
+  if (r) {
+    const { s, e } = r;
     res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${s}-${e}/${st.size}`, 'Content-Length': e - s + 1 });
     fs.createReadStream(file, { start: s, end: e }).on('error', () => res.destroy()).pipe(res);
   } else {
