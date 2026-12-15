@@ -13,6 +13,11 @@ const ALBUM = 'Montages finis';
 
 const dir = path.resolve(process.argv[2] || '.');
 const nom = process.argv[3] || `${path.basename(path.dirname(dir))}-${path.basename(dir)}`;
+// Le nom devient un dossier du NAS et un nom de fichier Immich : pas de séparateur ni de « .. » (sortie de livrables/)
+if (/[\\/]/.test(nom) || nom.includes('..') || !nom.trim()) {
+  console.error(`nom invalide : « ${nom} ». Sans « / », « \\ » ni « .. ».`);
+  process.exit(1);
+}
 const liv = path.join(dir, 'livrable');
 const video = path.join(liv, 'video.mp4');
 if (!fs.existsSync(video)) throw new Error(`pas de ${video}`);
