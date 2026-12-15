@@ -210,7 +210,7 @@ dialog .corps{padding:14px 18px}
 
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const fmt=t=>{const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(1).padStart(4,'0')};
+const fmt=t=>{t=Math.round(t*10)/10;const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(1).padStart(4,'0')};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const vr=$('#vr'), vb=$('#vb');
 let P=null, actif=-1, filtre='toutes', vue=localStorage.getItem('relecture:vue')||'montage', banque=null, res='clips';
