@@ -1,8 +1,9 @@
 // Tests de la page de relecture : lance serveur.mjs sur une prise factice dans un dossier temporaire.
-// Lancer : node --test test-pitch/outils/page/
+// Lancer depuis la racine : node --test "test-pitch/**/*.test.mjs"
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -21,6 +22,9 @@ before(async () => {
   fs.mkdirSync(path.join(prise, 'projet'), { recursive: true });
   fs.writeFileSync(path.join(prise, 'config.json'), JSON.stringify({ titre: 'Test', rush: 'rush.mp4' }));
   fs.writeFileSync(path.join(prise, 'projet', 'rush.mp4'), Buffer.alloc(TAILLE, 1));
+  // Rendu lourd : le client coupe avant la fin, le serveur ne peut pas tout mettre en tampon.
+  fs.mkdirSync(path.join(prise, 'livrable'));
+  fs.writeFileSync(path.join(prise, 'livrable', 'video.mp4'), Buffer.alloc(64 * 1024 * 1024, 2));
   port = await portLibre();
   srv = spawn(process.execPath, [path.join(here, 'serveur.mjs')], { env: { ...process.env, ROOT: root, PORT: String(port), HOST: '127.0.0.1' } });
   srv.stdout.on('data', (d) => { journal += d; });
@@ -68,4 +72,33 @@ test('plage de fin (suffixe) et sans plage', async () => {
   const t = await rush();
   assert.equal(t.status, 200);
   assert.equal((await t.arrayBuffer()).byteLength, TAILLE);
+});
+
+test('client qui coupe la lecture : flux du fichier fermé, serveur toujours là', async () => {
+  // Serveur dans ce processus pour espionner le flux de lecture ouvert par sendFile.
+  process.env.ROOT = root;
+  const { traiter } = await import('./serveur.mjs');
+  const flux = [];
+  const origine = fs.createReadStream;
+  fs.createReadStream = (...a) => { const f = origine(...a); flux.push(f); return f; };
+  const local = http.createServer(traiter);
+  await new Promise((ok) => local.listen(0, '127.0.0.1', ok));
+  try {
+    await new Promise((ok, ko) => {
+      const req = http.get(`http://127.0.0.1:${local.address().port}/media/prise/prise-test/rendu`, (res) => {
+        res.once('data', () => { req.destroy(); ok(); });
+      });
+      req.on('error', (e) => { if (!req.destroyed) ko(e); });
+    });
+    for (let i = 0; i < 30 && !flux[0]?.destroyed; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(flux.length, 1);
+    assert.ok(flux[0].destroyed, 'le flux du fichier est resté ouvert');
+    const r = await fetch(`http://127.0.0.1:${local.address().port}/media/prise/prise-test/rush`, { headers: { Range: 'bytes=0-9' } });
+    assert.equal(r.status, 206);
+    await r.arrayBuffer();
+  } finally {
+    fs.createReadStream = origine;
+    local.closeAllConnections();
+    await new Promise((ok) => local.close(ok));
+  }
 });
