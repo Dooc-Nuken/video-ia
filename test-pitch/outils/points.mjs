@@ -101,7 +101,7 @@ const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 
   ...(ass ? ['-vf', `ass=${valeurFiltre(ass)}`] : []), '-map', '0:v', ...(audio ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
 const vide = Buffer.alloc(W * H * 3); for (let i = 0; i < vide.length; i++) vide[i] = fond[i % 3];
 const lisse = t => (t = Math.max(0, Math.min(1, t)), t * t * (3 - 2 * t));
-const aller = f => { const c = 2 * (F - 1), m = f % c; return m < F ? m : c - m; }; // rush plus court que la vidéo : aller-retour
+const aller = f => { if (F < 2) return 0; const c = 2 * (F - 1), m = f % c; return m < F ? m : c - m; }; // rush plus court que la vidéo : aller-retour (une seule image : toujours elle)
 for (let f = 0; f < T; f++) {
   const fs = aller(f), img = Buffer.from(vide), d = D[fs], v = flux(f ? aller(f - 1) : 0, fs), sec = f / FPS;
   let n = 0; while (n + 1 < etats.length && etats[n + 1].t <= sec) n++;
