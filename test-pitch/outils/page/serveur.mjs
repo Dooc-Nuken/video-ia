@@ -29,7 +29,8 @@ const prises = () => {
   }
   return out.sort();
 };
-const safeName = (n) => /^([\w-]+~)?prise-[\w-]+$/.test(n) ? n : null;
+// Seuls les noms listés par prises() sont servis (accents et espaces des séries compris, rien d'autre).
+const safeName = (n) => prises().includes(n) ? n : null;
 const priseDir = (n) => path.join(root, ...n.split('~'));
 const rendu = (n) => {
   const local = path.join(priseDir(n), 'livrable', 'video.mp4');
@@ -76,6 +77,13 @@ function analyse(name) {
   };
 }
 
+// Entrée légère de la liste : nom et titre. Une prise incomplète (juste créée, config illisible) reste listée.
+const resume = (n) => {
+  let titre = n;
+  try { titre = readJson(path.join(priseDir(n), 'config.json')).titre || n; } catch {}
+  return { name: n, titre };
+};
+
 const listDir = (d) => { try { return fs.readdirSync(d).filter((f) => MIME[path.extname(f).toLowerCase()] && !/^(desktop\.ini|thumbs\.db)$/i.test(f)).sort(); } catch { return null; } };
 
 // Plage d'octets d'un en-tête Range : null (pas de plage lisible, on envoie tout), 'invalide' (réponse 416) ou { s, e } bornes incluses.
@@ -115,8 +123,8 @@ export function traiter(req, res) {
     const p = decodeURIComponent(u.pathname);
     let m;
     if (p === '/') return sendFile(req, res, path.join(here, 'index.html'));
-    if (p === '/api/prises') return json(res, prises().map((n) => { const a = analyse(n); return { name: n, titre: a.titre, dureeMontee: a.dureeMontee, phrases: a.phrases.length }; }));
-    if ((m = p.match(/^\/api\/prise\/([^/]+)$/))) { const n = safeName(m[1]); return n && prises().includes(n) ? json(res, analyse(n)) : json(res, { erreur: 'prise inconnue' }, 404); }
+    if (p === '/api/prises') return json(res, prises().map(resume));
+    if ((m = p.match(/^\/api\/prise\/([^/]+)$/))) { const n = safeName(m[1]); return n ? json(res, analyse(n)) : json(res, { erreur: 'prise inconnue' }, 404); }
     if (p === '/api/banque') return json(res, { clips: listDir(BANQUE), ecrans: listDir(ECRANS) });
     if ((m = p.match(/^\/media\/prise\/([^/]+)\/(rush|rendu)$/))) {
       const n = safeName(m[1]); if (!n) return json(res, {}, 404);

@@ -226,9 +226,10 @@ function migre(){ // ancien format : clé = numéro de phrase
 }
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('vu');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('vu'),1800)};
 
+const optionsPrises=l=>l.map(p=>`<option value="${esc(p.name)}">${esc(p.name.replace('~',' / '))}</option>`).join('');
 async function init(){
   const l=await (await fetch('/api/prises')).json();
-  $('#sel').innerHTML=l.map(p=>`<option value="${p.name}">${esc(p.name.replace('~',' / '))}</option>`).join('');
+  $('#sel').innerHTML=optionsPrises(l);
   const dernier=localStorage.getItem('relecture:prise');
   $('#sel').value=l.some(p=>p.name===dernier)?dernier:l[0].name;
   $('#sel').onchange=()=>charge($('#sel').value);
@@ -238,13 +239,13 @@ async function init(){
 }
 
 async function charge(n){
-  P=await (await fetch('/api/prise/'+n)).json();
+  P=await (await fetch('/api/prise/'+encodeURIComponent(n))).json();
   localStorage.setItem('relecture:prise',n);
   migre();actif=-1;
   // Fin de chaque phrase dans le rush = début de la suivante.
   P.phrases.forEach((p,k)=>p.fin=P.phrases[k+1]?P.phrases[k+1].rush:p.rush+2);
   $('#titre').textContent=P.titre;
-  vr.src=P.hasRendu?`/media/prise/${n}/rendu`:'';vb.src=P.hasRush?`/media/prise/${n}/rush`:'';
+  vr.src=P.hasRendu?`/media/prise/${encodeURIComponent(n)}/rendu`:'';vb.src=P.hasRush?`/media/prise/${encodeURIComponent(n)}/rush`:'';
   $('#eMontage .vide').hidden=P.hasRendu;$('#eRush .vide').hidden=P.hasRush;
   $('#courante').innerHTML='<div class="tc">Choisissez une phrase dans le transcript, ou utilisez ↑ ↓.</div>';
   rendTout();
