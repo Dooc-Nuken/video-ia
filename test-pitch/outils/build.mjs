@@ -1,5 +1,6 @@
 // Montage d'une prise face caméra selon le skill montage-reel.
-// Usage : node outils/build.mjs <dossier-prise> [--no-ffmpeg] [--no-filmcraft]
+// Usage : node outils/build.mjs <dossier-prise> [--no-ffmpeg] [--no-filmcraft] [--ecraser-filmcraft]
+// Un montage.fcproj retouché à la main est gardé en montage.<date UTC>.fcproj.bak avant d'être recréé (sauf --ecraser-filmcraft).
 // Entrées : <prise>/config.json, <prise>/projet/transcript.json, <prise>/projet/<rush>.mp4
 // Sorties : projet/montage.mp4 (coupes + voix traitée), projet/index.html (cadrages, étalonnage,
 // sous-titres), projet/segments.json, livrable/sous-titres.srt, livrable/timeline.xml, livrable/coupes.md,
@@ -13,6 +14,7 @@ import * as FC from './fcproj.mjs';
 const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
 const noFilmcraft = process.argv.includes('--no-filmcraft');
+const ecraserFilmcraft = process.argv.includes('--ecraser-filmcraft');
 const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
 // Champs facultatifs de config.json (aussi lus par fcproj.mjs)
 cfg.cuts ??= [];
@@ -136,6 +138,8 @@ const toOut = (src) => {
   for (const s of segs) if (src >= s.srcStart - 1e-6 && src <= s.srcEnd + 1e-6) return s.outStart + (src - s.srcStart);
   return null;
 };
+// Date de segments.json avant de le réécrire : sert à repérer un montage.fcproj retouché (fcproj.mjs)
+const segAvantMs = (() => { try { return fs.statSync(path.join(proj, 'segments.json')).mtimeMs; } catch { return null; } })();
 fs.writeFileSync(path.join(proj, 'segments.json'), JSON.stringify({ total, segs }, null, 1));
 
 // ---------- 3. ffmpeg : coupes + voix ----------
@@ -388,6 +392,8 @@ else if (!noFilmcraft) {
   if (habHtml && (!fs.existsSync(habMov) || fs.statSync(habMov).mtimeMs < fs.statSync(habFile).mtimeMs)) {
     execFileSync('npx', ['--yes', 'hyperframes@0.10.4', 'render', proj, '-c', 'habillage.html', '--format', 'mov', '-o', habMov], { stdio: 'inherit', shell: true });
   }
+  const bak = FC.sauverRetouches(proj, segAvantMs, { ecraser: ecraserFilmcraft });
+  if (bak) console.log(`Projet FilmCraft retouché : copie gardée dans ${bak}`);
   fcproj = FC.build({ proj, cfg, segs, total, groups, clips: bankClips, habillage: habHtml ? habMov : null, grading: grade, cadre });
 }
 console.log(JSON.stringify({ clipped, total, segs: segs.length, groups: groups.length, rushDur, fcproj }));
