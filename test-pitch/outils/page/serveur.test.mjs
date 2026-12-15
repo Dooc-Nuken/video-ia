@@ -28,6 +28,11 @@ before(async () => {
   // Prise cassée : config.json sans transcript, l'analyse échoue sur un fichier absent.
   fs.mkdirSync(path.join(root, 'prise-casse', 'projet'), { recursive: true });
   fs.writeFileSync(path.join(root, 'prise-casse', 'config.json'), JSON.stringify({ titre: 'Cassée' }));
+  // Série au nom accentué avec espace, et une prise complète dedans.
+  const serie = path.join(root, 'Série test', 'prise-1');
+  fs.mkdirSync(path.join(serie, 'projet'), { recursive: true });
+  fs.writeFileSync(path.join(serie, 'config.json'), JSON.stringify({ titre: 'Dans une série', rush: 'rush.mp4' }));
+  fs.writeFileSync(path.join(serie, 'projet', 'transcript.json'), JSON.stringify([{ text: 'Bonjour.', start: 0, end: 0.5 }]));
   port = await portLibre();
   srv = spawn(process.execPath, [path.join(here, 'serveur.mjs')], { env: { ...process.env, ROOT: root, PORT: String(port), HOST: '127.0.0.1' } });
   srv.stdout.on('data', (d) => { journal += d; });
@@ -114,4 +119,34 @@ test('erreur 500 : pas de chemin dans la réponse, détail dans le journal', asy
   assert.ok(!corps.includes(root) && !corps.includes(root.replaceAll('\\', '\\\\')), corps);
   for (let i = 0; i < 20 && !journal.includes('transcript.json'); i++) await new Promise((ok) => setTimeout(ok, 50));
   assert.match(journal, /transcript\.json/);
+});
+
+const api = (chemin) => fetch(`http://127.0.0.1:${port}${chemin}`);
+
+test('liste des prises : une prise sans transcript ne casse pas la liste', async () => {
+  const r = await api('/api/prises');
+  assert.equal(r.status, 200);
+  const l = await r.json();
+  assert.deepEqual(l.map((p) => p.name).sort(), ['Série test~prise-1', 'prise-casse', 'prise-test'].sort());
+  assert.deepEqual(l.find((p) => p.name === 'prise-casse'), { name: 'prise-casse', titre: 'Cassée' });
+  for (const p of l) assert.deepEqual(Object.keys(p).sort(), ['name', 'titre']);
+});
+
+test('prise dans une série au nom accentué : acceptée', async () => {
+  const r = await api('/api/prise/' + encodeURIComponent('Série test~prise-1'));
+  assert.equal(r.status, 200);
+  const p = await r.json();
+  assert.equal(p.titre, 'Dans une série');
+  assert.equal(p.phrases.length, 1);
+});
+
+test('prise absente de la liste : 404', async () => {
+  for (const n of ['prise-absente', 'Série test~prise-2', '..~prise-test']) {
+    const r = await api('/api/prise/' + encodeURIComponent(n));
+    assert.equal(r.status, 404, n);
+    await r.arrayBuffer();
+  }
+  const m = await api('/media/prise/' + encodeURIComponent('Autre~prise-1') + '/rush');
+  assert.equal(m.status, 404);
+  await m.arrayBuffer();
 });
