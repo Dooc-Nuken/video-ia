@@ -5,6 +5,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { valeurFiltre } from './commandes.mjs';
 const [src, out, ...o] = process.argv.slice(2);
 const opt = (k, d) => { const i = o.indexOf('--' + k); return i < 0 ? d : o[i + 1]; };
 const hex = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -97,7 +98,7 @@ const ligne = (img, a, b, R, al) => { // distance au segment : pas de surépaiss
 let ancres = null;
 const ass = opt('ass'), audio = opt('audio');
 const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${H}`, '-r', String(FPS), '-i', '-', ...(audio ? ['-i', audio] : []),
-  ...(ass ? ['-vf', `ass=${ass}`] : []), '-map', '0:v', ...(audio ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
+  ...(ass ? ['-vf', `ass=${valeurFiltre(ass)}`] : []), '-map', '0:v', ...(audio ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
 const vide = Buffer.alloc(W * H * 3); for (let i = 0; i < vide.length; i++) vide[i] = fond[i % 3];
 const lisse = t => (t = Math.max(0, Math.min(1, t)), t * t * (3 - 2 * t));
 const aller = f => { const c = 2 * (F - 1), m = f % c; return m < F ? m : c - m; }; // rush plus court que la vidéo : aller-retour

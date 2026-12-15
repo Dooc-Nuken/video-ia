@@ -24,8 +24,9 @@ export const transcriptFactice = (n = 6) => Array.from({ length: n }, (_, i) => 
 
 // Crée <tmp>/prise-test avec config.json, projet/transcript.json, projet/grades.json et projet/rush.mp4.
 // Sans silences.json : build.mjs le calcule (rush factice sans silence). options.silences : contenu à écrire.
-export function creerPrise(config = {}, { transcript = transcriptFactice(), silences = null } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-prise-'));
+// options.dossier : sous-dossier où placer la prise (pour tester des chemins à caractères spéciaux).
+export function creerPrise(config = {}, { transcript = transcriptFactice(), silences = null, dossier = '' } = {}) {
+  const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-prise-')), dossier);
   const dir = path.join(root, 'prise-test');
   const proj = path.join(dir, 'projet');
   fs.mkdirSync(proj, { recursive: true });
