@@ -21,7 +21,7 @@ function contexte() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-home-'));
   // VIDEO_IA_CONFIG vers un fichier absent : le vrai config.local.json (vrai NAS, vrai Immich) n'est jamais lu.
   const env = { ...process.env, VIDEO_IA_CONFIG: path.join(home, 'absent.json'), VIDEO_IA: nas, IMMICH_URL: 'http://127.0.0.1:9', HOME: home, USERPROFILE: home };
-  return { dir, nas, home, env, publier: (...args) => spawnSync(process.execPath, [OUTIL, dir, ...args], { env, encoding: 'utf8' }) };
+  return { dir, nas, home, env, publier: (...args) => spawnSync(process.execPath, [OUTIL, dir, ...args, '--forcer'], { env, encoding: 'utf8' }) };
 }
 const contenu = (d) => fs.readdirSync(d, { recursive: true });
 
@@ -45,8 +45,9 @@ test('nom sans séparateur ni .. : la publication suit son cours', async () => {
 });
 
 // Lancement asynchrone : le faux Immich de ce processus doit pouvoir répondre pendant la publication.
-const publierAsync = (c, env, nom = 'essai') => new Promise((ok) => {
-  const p = spawn(process.execPath, [OUTIL, c.dir, nom], { env: { ...c.env, ...env } });
+// Le livrable de test n'est pas une vraie vidéo : --forcer par défaut, le contrôle pret.mjs a ses propres tests.
+const publierAsync = (c, env, nom = 'essai', forcer = true) => new Promise((ok) => {
+  const p = spawn(process.execPath, [OUTIL, c.dir, nom, ...(forcer ? ['--forcer'] : [])], { env: { ...c.env, ...env } });
   let stderr = '', stdout = '';
   p.stderr.on('data', (d) => { stderr += d; });
   p.stdout.on('data', (d) => { stdout += d; });
@@ -54,9 +55,10 @@ const publierAsync = (c, env, nom = 'essai') => new Promise((ok) => {
 });
 // Faux Immich : `ping` = code de réponse de /api/server/ping ; le reste répond 500.
 async function fauxImmich(ping) {
-  const s = http.createServer((req, res) => { res.writeHead(req.url === '/api/server/ping' ? ping : 500, { 'content-type': 'application/json' }); res.end(req.url === '/api/server/ping' && ping === 200 ? '{"res":"pong"}' : '{}'); });
+  let n = 0;
+  const s = http.createServer((req, res) => { n++; res.writeHead(req.url === '/api/server/ping' ? ping : 500, { 'content-type': 'application/json' }); res.end(req.url === '/api/server/ping' && ping === 200 ? '{"res":"pong"}' : '{}'); });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
-  return { url: `http://127.0.0.1:${s.address().port}`, close: () => { s.closeAllConnections(); s.close(); } };
+  return { url: `http://127.0.0.1:${s.address().port}`, requetes: () => n, close: () => { s.closeAllConnections(); s.close(); } };
 }
 const cle = (c, valeur) => { fs.mkdirSync(path.join(c.home, '.config', 'immich'), { recursive: true }); fs.writeFileSync(path.join(c.home, '.config', 'immich', 'api-key'), valeur); };
 
@@ -128,4 +130,17 @@ test('config.local.json : dossier de travail et Immich lus dans le fichier', asy
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(path.join(autre, 'livrables', 'essai', 'video.mp4')));
   assert.deepEqual(contenu(c.nas), []);
+});
+
+test('livrable pas prêt à poster, sans --forcer : écarts affichés, rien copié ni envoyé', async () => {
+  const f = await fauxImmich(200);
+  const c = contexte();
+  cle(c, 'abc');
+  const r = await publierAsync(c, { IMMICH_URL: f.url }, 'essai', false);
+  f.close();
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /pas prêt à poster/);
+  assert.match(r.stderr, /video\.mp4 illisible|cover\.png manquant/);
+  assert.deepEqual(contenu(c.nas), []);
+  assert.equal(f.requetes(), 0, 'Immich contacté');
 });
