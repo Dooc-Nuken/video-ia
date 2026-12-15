@@ -22,9 +22,9 @@ export function rushFactice(duree = 4) {
 // Transcript factice : `n` mots de 0,3 s séparés de 0,1 s, le dernier finit la phrase.
 export const transcriptFactice = (n = 6) => Array.from({ length: n }, (_, i) => ({ text: i === n - 1 ? `mot${i}.` : `mot${i}`, start: 0.2 + i * 0.4, end: 0.5 + i * 0.4 }));
 
-// Crée <tmp>/prise-test avec config.json, projet/transcript.json, projet/grades.json, projet/rush.mp4 et un silences.json vide.
-// options.silences = false : pas de silences.json (build.mjs le calcule).
-export function creerPrise(config = {}, { transcript = transcriptFactice(), silences = [] } = {}) {
+// Crée <tmp>/prise-test avec config.json, projet/transcript.json, projet/grades.json et projet/rush.mp4.
+// Sans silences.json : build.mjs le calcule (rush factice sans silence). options.silences : contenu à écrire.
+export function creerPrise(config = {}, { transcript = transcriptFactice(), silences = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-prise-'));
   const dir = path.join(root, 'prise-test');
   const proj = path.join(dir, 'projet');
