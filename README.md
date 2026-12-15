@@ -136,6 +136,7 @@ Principaux scripts de `test-pitch/outils/` :
 - `build.mjs` : monte une prise à partir de `config.json` et de la transcription.
 - `phrases.mjs` : découpe la transcription en phrases numérotées, plus faciles à lire que le JSON.
 - `controle.mjs` : contrôle final. Livre `video.mp4`, retranscrit la vidéo, la compare au texte attendu et mesure le volume.
+- `pret.mjs` : contrôle « prêt à poster » du livrable (format 9:16, codecs, 3 min au plus, volume, cover, légende). `publier.mjs` le lance et s'arrête sur un écart, sauf `--forcer`.
 - `illus.mjs` : gabarits d'habillage (photo, carte texte, clip).
 - `points.mjs` : silhouette en nuage de points, la direction artistique de `charte.md`. Pas encore branché dans `build.mjs`.
 
