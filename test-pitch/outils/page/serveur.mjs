@@ -125,7 +125,12 @@ export function traiter(req, res) {
     }
     if ((m = p.match(/^\/media\/(clips|ecrans)\/([^/]+)$/))) return sendFile(req, res, path.join(m[1] === 'clips' ? BANQUE : ECRANS, path.basename(m[2])));
     res.writeHead(404); res.end('introuvable');
-  } catch (e) { json(res, { erreur: String(e.message || e) }, 500); }
+  } catch (e) {
+    // Le détail (chemins locaux ou du NAS) reste dans le journal du serveur ; le client reçoit un message générique.
+    console.error(`${req.method} ${req.url} :`, e);
+    if (res.headersSent) return res.destroy();
+    json(res, { erreur: 'erreur serveur' }, 500);
+  }
 }
 
 // Lancé directement (node serveur.mjs) : écoute. Importé (tests) : n'écoute pas.

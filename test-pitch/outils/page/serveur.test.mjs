@@ -25,6 +25,9 @@ before(async () => {
   // Rendu lourd : le client coupe avant la fin, le serveur ne peut pas tout mettre en tampon.
   fs.mkdirSync(path.join(prise, 'livrable'));
   fs.writeFileSync(path.join(prise, 'livrable', 'video.mp4'), Buffer.alloc(64 * 1024 * 1024, 2));
+  // Prise cassée : config.json sans transcript, l'analyse échoue sur un fichier absent.
+  fs.mkdirSync(path.join(root, 'prise-casse', 'projet'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'prise-casse', 'config.json'), JSON.stringify({ titre: 'Cassée' }));
   port = await portLibre();
   srv = spawn(process.execPath, [path.join(here, 'serveur.mjs')], { env: { ...process.env, ROOT: root, PORT: String(port), HOST: '127.0.0.1' } });
   srv.stdout.on('data', (d) => { journal += d; });
@@ -101,4 +104,14 @@ test('client qui coupe la lecture : flux du fichier fermé, serveur toujours là
     local.closeAllConnections();
     await new Promise((ok) => local.close(ok));
   }
+});
+
+test('erreur 500 : pas de chemin dans la réponse, détail dans le journal', async () => {
+  const r = await fetch(`http://127.0.0.1:${port}/api/prise/prise-casse`);
+  assert.equal(r.status, 500);
+  const corps = await r.text();
+  assert.ok(!corps.includes('transcript.json'), corps);
+  assert.ok(!corps.includes(root) && !corps.includes(root.replaceAll('\\', '\\\\')), corps);
+  for (let i = 0; i < 20 && !journal.includes('transcript.json'); i++) await new Promise((ok) => setTimeout(ok, 50));
+  assert.match(journal, /transcript\.json/);
 });
