@@ -45,7 +45,7 @@ function lumetri(grading) {
 
 // Cadrage d'un plan (build.mjs : #cam scale k autour de l'origine o, #cadre décalé de dx et zoomé de s autour du centre)
 // → Motion FilmCraft : échelle K = k·s, position du centre P = o + k·(centre + dx − o).
-function motion(k, cadre, origin) {
+function motion(k, cadre, origin = '50% 50%') {
   const [ox, oy] = origin.split(/\s+/).map((v, i) => (parseFloat(v) / 100) * (i ? 1920 : 1080));
   const dx = cadre?.dx ?? 0, s = cadre?.s ?? 1;
   return { scale: +(k * s * 100).toFixed(3), position: [+(ox + k * (540 + dx - ox)).toFixed(2), +(oy + k * (960 - oy)).toFixed(2)] };

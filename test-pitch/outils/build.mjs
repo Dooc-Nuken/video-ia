@@ -14,9 +14,13 @@ const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
 const noFilmcraft = process.argv.includes('--no-filmcraft');
 const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+// Champs facultatifs de config.json (aussi lus par fcproj.mjs)
+cfg.cuts ??= [];
+cfg.fixes ??= {};
+cfg.keywords ??= [];
+cfg.origin ??= '50% 50%';
 const proj = path.join(dir, 'projet');
 const liv = path.join(dir, 'livrable');
-fs.mkdirSync(liv, { recursive: true });
 const words = JSON.parse(fs.readFileSync(path.join(proj, 'transcript.json'), 'utf8'));
 const rush = path.join(proj, cfg.rush);
 const rushDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', rush]).toString());
@@ -47,6 +51,11 @@ for (const w of words) {
 const removed = new Set();
 for (const [a, b] of cfg.cuts) for (let i = a; i <= b; i++) removed.add(i);
 const kept = words.map((w, i) => ({ ...w, i })).filter((w) => !removed.has(w.i));
+if (!kept.length) {
+  console.error(`Montage vide : aucun mot conservé (les coupes de config.json couvrent les ${words.length} mots du transcript). Rien n'est généré.`);
+  process.exit(1);
+}
+fs.mkdirSync(liv, { recursive: true });
 
 // ---------- 2. Segments ----------
 const PAUSE = 0.5;      // au-delà : silence raccourci
