@@ -42,13 +42,17 @@ console.log(`NAS : ${dest}`);
 // 1 bis. Copie du projet (sans livrable ni fichiers temporaires) dans projets/<série>/<prise>, pour la page de relecture du NAS.
 // Fichier déjà présent avec même taille et date : pas recopié (le rush fait plusieurs Go).
 // projet/montage.fcproj (FilmCraft) part avec : ses chemins sont relatifs, il s'ouvre depuis le NAS avec le rush à côté.
-const SKIP = new Set(['.plans', '.morceaux', '.controle', '.filmcraft', 'livrable', 'cand', 'rendu.mp4', 'montage.mp4', 'node_modules']);
+// Exclusions : fichiers temporaires, plus les caches et rendus ignorés par .gitignore (régénérables, souvent lourds).
+// Le rush (.mp4) reste copié, bien qu'ignoré par Git : la page de relecture du NAS en a besoin.
+const SKIP = new Set(['.plans', '.morceaux', '.controle', '.filmcraft', 'livrable', 'cand', 'rendu.mp4', 'montage.mp4', 'node_modules',
+  '.hyperframes', 'renders', '.thumbnails', 'habillage.mov']);
+const ignore = (nom) => SKIP.has(nom) || /^\..*\.fcproj\.lock$/.test(nom);
 const projDest = path.join(NAS, 'projets', path.basename(path.dirname(dir)), path.basename(dir));
 let copies = 0;
 const sync = (src, dst) => {
   fs.mkdirSync(dst, { recursive: true });
   for (const e of fs.readdirSync(src, { withFileTypes: true })) {
-    if (SKIP.has(e.name)) continue;
+    if (ignore(e.name)) continue;
     const s = path.join(src, e.name), d = path.join(dst, e.name);
     if (e.isDirectory()) { sync(s, d); continue; }
     const a = fs.statSync(s), b = fs.existsSync(d) ? fs.statSync(d) : null;

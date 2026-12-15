@@ -92,3 +92,18 @@ test('Immich répond au ping : les copies commencent', async () => {
   f.close();
   assert.ok(fs.existsSync(path.join(c.nas, 'livrables', 'essai', 'video.mp4')));
 });
+
+test('copie du projet : caches et rendus ignorés par Git restent hors du NAS', async () => {
+  const f = await fauxImmich(200);
+  const c = contexte();
+  cle(c, 'abc');
+  const ecrire = (rel) => { const p = path.join(c.dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); };
+  const ignores = ['.hyperframes/cache.json', 'renders/essai.mp4', '.thumbnails/0001.jpg', 'habillage.mov', 'projet/habillage.mov', 'projet/.montage.fcproj.lock'];
+  const gardes = ['config.json', 'notes.md', 'projet/montage.fcproj', 'rush.mp4'];
+  [...ignores, ...gardes].forEach(ecrire);
+  await publierAsync(c, { IMMICH_URL: f.url });
+  f.close();
+  const projet = path.join(c.nas, 'projets', path.basename(path.dirname(c.dir)), path.basename(c.dir));
+  for (const rel of ignores) assert.ok(!fs.existsSync(path.join(projet, rel)), `${rel} copié`);
+  for (const rel of gardes) assert.ok(fs.existsSync(path.join(projet, rel)), `${rel} absent`);
+});
