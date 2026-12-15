@@ -234,17 +234,25 @@ const versOut = (src) => toOut(src) ?? segs.find((s) => s.srcStart > src)?.outSt
 const outOfWord = (i) => versOut(words[i].start);
 // Clips de la banque (kind "clip", champ `clip` = nom de fichier) : proxy muet 1080x1920 dans projet/assets/clips
 const banque = path.resolve(dir, cfg.banque ?? '../../banque/clips');
+// Durée d'une vidéo, ou null si elle est illisible (proxy coupé en cours d'encodage)
+const dureeVideo = (f) => { const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }); const d = parseFloat(r.stdout); return r.status === 0 && d > 0 ? d : null; };
 for (const x of cfg.illus || []) {
   if (x.kind !== 'clip') continue;
-  const rel = `assets/clips/${path.parse(x.clip).name}.mp4`;
+  // Nom complet du clip, extension comprise : a.mov et a.mp4 ont chacun leur proxy (a.mov.mp4, a.mp4.mp4)
+  const rel = `assets/clips/${x.clip.replace(/[\\/]/g, '__')}.mp4`;
   const out = path.join(proj, rel);
-  if (!fs.existsSync(out)) {
+  let clipDur = fs.existsSync(out) ? dureeVideo(out) : null;
+  if (clipDur === null) {
+    // Encodé dans un fichier temporaire puis renommé : un encodage interrompu ne laisse pas de proxy cassé
     fs.mkdirSync(path.dirname(out), { recursive: true });
+    const tmpOut = out.replace(/\.mp4$/, '.partiel.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(banque, x.clip), '-an', '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30',
-      '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '15', '-movflags', '+faststart', out], { stdio: 'inherit' });
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '15', '-movflags', '+faststart', tmpOut], { stdio: 'inherit' });
+    fs.renameSync(tmpOut, out);
+    clipDur = dureeVideo(out);
   }
   x.src = rel;
-  x.clipDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).toString());
+  x.clipDur = clipDur;
 }
 // Champs `debut` / `fin` d'une illustration : secondes en plus (+) ou en moins (−) à l'apparition et à la fermeture
 const spans = (cfg.illus || []).map((x) => {
