@@ -23,13 +23,27 @@ const proj = path.join(dir, 'projet');
 const liv = path.join(dir, 'livrable');
 const words = JSON.parse(fs.readFileSync(path.join(proj, 'transcript.json'), 'utf8'));
 const rush = path.join(proj, cfg.rush);
-const rushDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', rush]).toString());
+// ffmpeg et ffprobe doivent être dans le PATH : message clair s'ils manquent
+const requis = (r, nom) => {
+  if (r.error?.code === 'ENOENT') { console.error(`${nom} introuvable : ffmpeg est requis (ffmpeg et ffprobe dans le PATH).`); process.exit(1); }
+  if (r.error) throw r.error;
+  return r;
+};
+const probe = requis(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', rush], { encoding: 'utf8' }), 'ffprobe');
+if (probe.status !== 0) throw new Error(`ffprobe ${rush} : ${probe.stderr.trim()}`);
+const rushDur = parseFloat(probe.stdout);
 
 // ---------- 0. Fins de mots : Parakeet colle le silence suivant au dernier mot d'une phrase ----------
 // On cherche les silences réels (silencedetect) et on arrête le mot au début du silence qu'il contient.
+// Cache : silences.json (tableau, lu aussi par atelier-video) + silences.rush.json (empreinte du rush qui l'a produit).
+// Rush changé ou cache sans empreinte : on recalcule.
 const silFile = path.join(proj, 'silences.json');
-if (!fs.existsSync(silFile)) {
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-i', rush, '-vn', '-af', 'highpass=f=80,silencedetect=noise=-55dB:d=0.3', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+const silRush = path.join(proj, 'silences.rush.json');
+const stRush = fs.statSync(rush);
+const empreinte = JSON.stringify({ nom: cfg.rush, taille: stRush.size, mtimeMs: Math.round(stRush.mtimeMs) });
+const cacheValide = (() => { try { return fs.existsSync(silFile) && JSON.stringify(JSON.parse(fs.readFileSync(silRush, 'utf8'))) === empreinte; } catch { return false; } })();
+if (!cacheValide) {
+  const r = requis(spawnSync('ffmpeg', ['-hide_banner', '-i', rush, '-vn', '-af', 'highpass=f=80,silencedetect=noise=-55dB:d=0.3', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }), 'ffmpeg');
   const sil = [];
   let st = null;
   for (const line of r.stderr.split('\n')) {
@@ -38,6 +52,7 @@ if (!fs.existsSync(silFile)) {
   }
   if (st !== null) sil.push([st, rushDur]);
   fs.writeFileSync(silFile, JSON.stringify(sil));
+  fs.writeFileSync(silRush, empreinte);
 }
 const silences = JSON.parse(fs.readFileSync(silFile, 'utf8'));
 let clipped = 0;
