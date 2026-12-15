@@ -1,0 +1,11 @@
+{
+  "name": "video-ia",
+  "private": true,
+  "description": "Montage de reels par Claude Code. Dépendances installées une fois (npm install), puis montage hors ligne.",
+  "scripts": {
+    "test": "node --test \"test-pitch/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "hyperframes": "0.10.4"
+  }
+}
