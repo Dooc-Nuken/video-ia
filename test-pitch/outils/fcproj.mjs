@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { config } from './config.mjs';
 
 const TPS = 254016000000; // ticks FilmCraft par seconde
 const FPS = 30;
@@ -16,7 +17,8 @@ const tk = (sec) => Math.round(sec * TPS);
 const frame = (sec) => Math.round(sec * FPS);
 const fk = (f) => f * (TPS / FPS); // image → ticks (exact)
 
-export const CLI = process.env.FILMCRAFT_CLI || 'C:/Program Files/ArtCraft/FilmCraft/filmcraft-cli.exe';
+// Exécutable : filmcraftCli de config.local.json, sinon FILMCRAFT_CLI, sinon l'installation par défaut d'ArtCraft (config.mjs).
+export const CLI = config.filmcraftCli;
 
 // Lance une passe : renvoie le résultat de chaque ligne, s'arrête à la première erreur.
 function run(args, lines, tmp, label) {

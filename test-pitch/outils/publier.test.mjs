@@ -19,7 +19,8 @@ function contexte() {
   fs.writeFileSync(path.join(dir, 'livrable', 'video.mp4'), 'video');
   const nas = fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-nas-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-home-'));
-  const env = { ...process.env, VIDEO_IA_NAS: nas, IMMICH_URL: 'http://127.0.0.1:9', HOME: home, USERPROFILE: home };
+  // VIDEO_IA_CONFIG vers un fichier absent : le vrai config.local.json (vrai NAS, vrai Immich) n'est jamais lu.
+  const env = { ...process.env, VIDEO_IA_CONFIG: path.join(home, 'absent.json'), VIDEO_IA: nas, IMMICH_URL: 'http://127.0.0.1:9', HOME: home, USERPROFILE: home };
   return { dir, nas, home, env, publier: (...args) => spawnSync(process.execPath, [OUTIL, dir, ...args], { env, encoding: 'utf8' }) };
 }
 const contenu = (d) => fs.readdirSync(d, { recursive: true });
@@ -46,9 +47,10 @@ test('nom sans séparateur ni .. : la publication suit son cours', async () => {
 // Lancement asynchrone : le faux Immich de ce processus doit pouvoir répondre pendant la publication.
 const publierAsync = (c, env, nom = 'essai') => new Promise((ok) => {
   const p = spawn(process.execPath, [OUTIL, c.dir, nom], { env: { ...c.env, ...env } });
-  let stderr = '';
+  let stderr = '', stdout = '';
   p.stderr.on('data', (d) => { stderr += d; });
-  p.on('close', (status) => ok({ status, stderr }));
+  p.stdout.on('data', (d) => { stdout += d; });
+  p.on('close', (status) => ok({ status, stderr, stdout }));
 });
 // Faux Immich : `ping` = code de réponse de /api/server/ping ; le reste répond 500.
 async function fauxImmich(ping) {
@@ -106,4 +108,24 @@ test('copie du projet : caches et rendus ignorés par Git restent hors du NAS', 
   const projet = path.join(c.nas, 'projets', path.basename(path.dirname(c.dir)), path.basename(c.dir));
   for (const rel of ignores) assert.ok(!fs.existsSync(path.join(projet, rel)), `${rel} copié`);
   for (const rel of gardes) assert.ok(fs.existsSync(path.join(projet, rel)), `${rel} absent`);
+});
+
+test('Immich non configuré : copie faite, publication Immich ignorée, sans clé ni connexion', async () => {
+  const c = contexte();
+  const r = await publierAsync(c, { IMMICH_URL: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /publication Immich ignorée/);
+  assert.doesNotMatch(r.stderr, /Immich|clé/i);
+  assert.ok(fs.existsSync(path.join(c.nas, 'livrables', 'essai', 'video.mp4')));
+});
+
+test('config.local.json : dossier de travail et Immich lus dans le fichier', async () => {
+  const c = contexte();
+  const autre = fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-travail-'));
+  const cfg = path.join(c.home, 'config.local.json');
+  fs.writeFileSync(cfg, JSON.stringify({ dossierTravail: autre }));
+  const r = await publierAsync(c, { VIDEO_IA_CONFIG: cfg, IMMICH_URL: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(autre, 'livrables', 'essai', 'video.mp4')));
+  assert.deepEqual(contenu(c.nas), []);
 });
