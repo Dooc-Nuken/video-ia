@@ -25,3 +25,13 @@ test('liste des prises : nom de série échappé dans le texte et la valeur', ()
   assert.ok(out.includes('value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;~prise-1"'), out);
   assert.ok(out.includes('>A &amp; B / prise-2</option>'), out);
 });
+
+test('durées proches d\'une minute : 1:00.0', () => {
+  const { fmt } = extraire('fmt');
+  assert.equal(fmt(59.96), '1:00.0');
+  assert.equal(fmt(60), '1:00.0');
+  assert.equal(fmt(59.94), '0:59.9');
+  assert.equal(fmt(0), '0:00.0');
+  assert.equal(fmt(61.3), '1:01.3');
+  assert.equal(fmt(119.97), '2:00.0');
+});
