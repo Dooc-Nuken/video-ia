@@ -9,6 +9,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as ILL from './illus.mjs';
 import * as FC from './fcproj.mjs';
+import { hyperframes } from './hyperframes.mjs';
 
 const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
@@ -248,13 +249,16 @@ groups.forEach((gg, n) => {
 // Recadrage de base (config.recentre = position x du visage dans le rush, en %) : on décale l'image pour
 // ramener le visage au centre, avec le zoom juste nécessaire pour ne pas montrer de bord noir.
 const cadre = cfg.recentre ? (() => { const dx = Math.round((50 - cfg.recentre) / 100 * 1080); return { dx, s: +(1 + Math.abs(dx) / 540).toFixed(3) }; })() : null;
+// GSAP vient du dépôt (vendor/, voir LISEZMOI.md), copié dans le projet : rien n'est chargé depuis le réseau au rendu.
+fs.mkdirSync(path.join(proj, 'assets'), { recursive: true });
+fs.copyFileSync(new URL('./vendor/gsap.min.js', import.meta.url), path.join(proj, 'assets', 'gsap.min.js'));
 const html = `<!doctype html>
 <html lang="fr" data-resolution="portrait">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1080, height=1920" />
     <!-- Généré par test-pitch/outils/build.mjs depuis config.json (coupes) et transcript.json. Modifiable à la main. -->
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <script src="assets/gsap.min.js"></script>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
@@ -352,7 +356,7 @@ if (!noFilmcraft && !fs.existsSync(FC.CLI)) console.warn(`FilmCraft absent (${FC
 else if (!noFilmcraft) {
   const habMov = path.join(proj, 'habillage.mov');
   if (habHtml && (!fs.existsSync(habMov) || fs.statSync(habMov).mtimeMs < fs.statSync(habFile).mtimeMs)) {
-    execFileSync('npx', ['--yes', 'hyperframes@0.10.4', 'render', proj, '-c', 'habillage.html', '--format', 'mov', '-o', habMov], { stdio: 'inherit', shell: true });
+    hyperframes(['render', proj, '-c', 'habillage.html', '--format', 'mov', '-o', habMov], { stdio: 'inherit' });
   }
   fcproj = FC.build({ proj, cfg, segs, total, groups, clips: bankClips, habillage: habHtml ? habMov : null, grading: grade, cadre });
 }
