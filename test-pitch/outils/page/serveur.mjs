@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pipeline } from 'node:stream';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // ROOT : dossier qui contient des prise-* (défaut test-pitch/ du dépôt) ou des séries qui en contiennent (NAS : /mnt/nas/video-ia/projets).
@@ -77,25 +78,40 @@ function analyse(name) {
 
 const listDir = (d) => { try { return fs.readdirSync(d).filter((f) => MIME[path.extname(f).toLowerCase()] && !/^(desktop\.ini|thumbs\.db)$/i.test(f)).sort(); } catch { return null; } };
 
+// En-tête Range « bytes=début-fin », « bytes=début- » ou « bytes=-n » (n derniers octets).
+// Renvoie { s, e } dans le fichier, null sans en-tête, false si la plage est impossible (réponse 416).
+export function plage(range, taille) {
+  if (!range) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  if (!m || (!m[1] && !m[2]) || taille === 0) return false;
+  let s, e;
+  if (!m[1]) { const n = +m[2]; if (n === 0) return false; s = Math.max(0, taille - n); e = taille - 1; }
+  else { s = +m[1]; e = m[2] ? Math.min(+m[2], taille - 1) : taille - 1; }
+  if (!Number.isSafeInteger(s) || !Number.isSafeInteger(e) || s > e || s >= taille) return false;
+  return { s, e };
+}
+
+// Le fichier se ferme aussi quand le client coupe (saut dans la vidéo) : pipeline, pas pipe.
+const envoie = (file, res, opt) => pipeline(fs.createReadStream(file, opt), res, () => {});
+
 function sendFile(req, res, file) {
   let st;
   try { st = fs.statSync(file); if (!st.isFile()) throw 0; } catch { res.writeHead(404); return res.end('introuvable'); }
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-  if (m) {
-    const s = m[1] ? +m[1] : Math.max(0, st.size - +m[2]);
-    const e = m[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1;
-    res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${s}-${e}/${st.size}`, 'Content-Length': e - s + 1 });
-    fs.createReadStream(file, { start: s, end: e }).on('error', () => res.destroy()).pipe(res);
+  const r = plage(req.headers.range, st.size);
+  if (r === false) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+  if (r) {
+    res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${r.s}-${r.e}/${st.size}`, 'Content-Length': r.e - r.s + 1 });
+    envoie(file, res, { start: r.s, end: r.e });
   } else {
     res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size });
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    envoie(file, res);
   }
 }
 
 const json = (res, o, code = 200) => { res.writeHead(code, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
 
-http.createServer((req, res) => {
+export const serveur = http.createServer((req, res) => {
   try {
     const u = new URL(req.url, 'http://x');
     const p = decodeURIComponent(u.pathname);
@@ -111,5 +127,12 @@ http.createServer((req, res) => {
     }
     if ((m = p.match(/^\/media\/(clips|ecrans)\/([^/]+)$/))) return sendFile(req, res, path.join(m[1] === 'clips' ? BANQUE : ECRANS, path.basename(m[2])));
     res.writeHead(404); res.end('introuvable');
-  } catch (e) { json(res, { erreur: String(e.message || e) }, 500); }
-}).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));
+  } catch (e) {
+    // Détail (avec chemins du NAS) dans le journal seulement ; en-têtes déjà partis : on coupe la connexion.
+    console.error(new Date().toISOString(), req.url, e);
+    if (res.headersSent) return res.destroy();
+    json(res, { erreur: 'erreur interne' }, 500);
+  }
+});
+// Lancé directement (pas importé par un test) : on écoute.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) serveur.listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));
