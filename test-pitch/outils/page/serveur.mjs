@@ -3,6 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -87,6 +88,9 @@ function plage(header, size) {
   return s >= size ? 'invalide' : { s, e };
 }
 
+// pipeline ferme le fichier si le client coupe ou si la lecture échoue (un simple pipe le laisse ouvert).
+const envoyer = (flux, res) => pipeline(flux, res, (err) => { if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('envoi interrompu :', err.message); });
+
 function sendFile(req, res, file) {
   let st;
   try { st = fs.statSync(file); if (!st.isFile()) throw 0; } catch { res.writeHead(404); return res.end('introuvable'); }
@@ -96,16 +100,16 @@ function sendFile(req, res, file) {
   if (r) {
     const { s, e } = r;
     res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${s}-${e}/${st.size}`, 'Content-Length': e - s + 1 });
-    fs.createReadStream(file, { start: s, end: e }).on('error', () => res.destroy()).pipe(res);
+    envoyer(fs.createReadStream(file, { start: s, end: e }), res);
   } else {
     res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size });
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    envoyer(fs.createReadStream(file), res);
   }
 }
 
 const json = (res, o, code = 200) => { res.writeHead(code, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
 
-http.createServer((req, res) => {
+export function traiter(req, res) {
   try {
     const u = new URL(req.url, 'http://x');
     const p = decodeURIComponent(u.pathname);
@@ -122,4 +126,8 @@ http.createServer((req, res) => {
     if ((m = p.match(/^\/media\/(clips|ecrans)\/([^/]+)$/))) return sendFile(req, res, path.join(m[1] === 'clips' ? BANQUE : ECRANS, path.basename(m[2])));
     res.writeHead(404); res.end('introuvable');
   } catch (e) { json(res, { erreur: String(e.message || e) }, 500); }
-}).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));
+}
+
+// Lancé directement (node serveur.mjs) : écoute. Importé (tests) : n'écoute pas.
+const principal = (() => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
+if (principal) http.createServer(traiter).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));
