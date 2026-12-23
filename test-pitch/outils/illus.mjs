@@ -41,6 +41,10 @@ const WAVE = [0.3, 0.55, 0.8, 0.45, 0.95, 0.6, 0.35, 0.7, 1, 0.5, 0.75, 0.4, 0.9
 const wave = (id, n, h) => `<div class="wave" id="${id}">${WAVE.slice(0, n).map((v) => `<i style="height:${Math.round(v * h)}px"></i>`).join('')}</div>`;
 const waveAnim = (id, t0, dur) => `      tl.fromTo("#${id} i", { scaleY: 0.25 }, { scaleY: 1, duration: 0.22, ease: "sine.inOut", stagger: { each: 0.03, repeat: ${Math.max(1, Math.floor(dur / 0.25))}, yoyo: true }, immediateRender: false }, ${t0.toFixed(3)});\n`;
 
+// Texte d'une carte : échappé (pas de balisage venu de config.json). Seul le saut de ligne passe : `<br>` ou un retour à la ligne.
+const texte = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  .replace(/&lt;br\s*\/?&gt;|\r?\n/gi, '<br>');
+
 // it = { id, kind, t0, t1, at: (wordIndex) => temps de sortie, ...options de config }
 export function render(it) {
   const { id, kind, t0, t1 } = it;
@@ -64,7 +68,7 @@ export function render(it) {
     js += `      tl.fromTo("#${id}-v", { scale: 1.0 }, { scale: 1.06, duration: ${d.toFixed(3)}, ease: "none", immediateRender: false }, ${t0.toFixed(3)});\n`;
   } else if (kind === 'texte') {
     // Carte générique : kicker (petit, accent), big, mid (apparaît au mot steps[0] si donné). Reprendre les mots dits.
-    html = `<div class="card" id="${id}-c">${it.kicker ? `<div class="kicker">${it.kicker}</div>` : ''}<div class="big">${it.big}</div>${it.mid ? `<div class="mid" id="${id}-m">${it.mid}</div>` : ''}</div>`;
+    html = `<div class="card" id="${id}-c">${it.kicker ? `<div class="kicker">${texte(it.kicker)}</div>` : ''}<div class="big">${texte(it.big)}</div>${it.mid ? `<div class="mid" id="${id}-m">${texte(it.mid)}</div>` : ''}</div>`;
     js += `      tl.fromTo("#${id}-c", { scale: 0.92 }, { scale: 1, duration: 0.3, ease: "back.out(1.6)", immediateRender: false }, ${t0.toFixed(3)});\n`;
     if (it.mid && it.steps) js += `      tl.fromTo("#${id}-m", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.25, ease: "power2.out", immediateRender: false }, ${Math.max(t0 + 0.2, it.at(it.steps[0]) - 0.05).toFixed(3)});\n`;
   } else if (kind === 'voix') {
