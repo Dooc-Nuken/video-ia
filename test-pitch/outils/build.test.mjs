@@ -17,7 +17,7 @@ test('habillage : les signes dollar des cartes restent tels quels', () => {
   const dir = creerPrise({ illus: [{ from: 1, to: 3, kind: 'texte', big }] });
   const r = build(dir);
   assert.equal(r.status, 0, r.stderr);
-  const attendu = big.replace('<', '&lt;'); // HTML échappé (#31) ou non : seul le « < » final change
+  const attendu = big.replace(/&/g, '&amp;').replace(/</g, '&lt;'); // HTML échappé (#31) ou non
   // Une seule carte, au texte intact (un « $& » mal remplacé recopie tout le bloc remplacé).
   const cartes = (html) => html.match(/<div class="big">[\s\S]*?<\/div>/g);
   const attendus = [`<div class="big">${attendu}</div>`, `<div class="big">${big}</div>`];
