@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import os from 'node:os';
 import { creerPrise, lancer, lire } from './aide-tests.mjs';
 
 const build = (dir, ...args) => {
@@ -77,4 +79,35 @@ test('ffmpeg absent : arrêt avec un message clair', () => {
   const r = build(dir, { env: { ...process.env, PATH: path.dirname(process.execPath), Path: path.dirname(process.execPath) } });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /ffmpeg est requis/);
+});
+
+// Banque factice : clips d'une seconde, mêmes noms avec des extensions différentes.
+function banqueFactice(...noms) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-banque-'));
+  for (const n of noms) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=320x240:r=30:d=1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(d, n)]);
+  return d;
+}
+const videoValide = (f) => { const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }); return r.status === 0 && parseFloat(r.stdout) > 0; };
+const sources = (dir) => [...lire(dir, 'projet', 'index.html').matchAll(/<video class="clip ph"[^>]* src="([^"]+)"/g)].map((m) => m[1]);
+
+test('clips a.mov et a.mp4 : deux proxies distincts', () => {
+  const banque = banqueFactice('a.mov', 'a.mp4');
+  const dir = creerPrise({ banque, illus: [{ from: 0, to: 1, kind: 'clip', clip: 'a.mov' }, { from: 4, to: 5, kind: 'clip', clip: 'a.mp4' }] });
+  const r = build(dir);
+  assert.equal(r.status, 0, r.stderr);
+  const src = sources(dir);
+  assert.equal(src.length, 2);
+  assert.notEqual(src[0], src[1]);
+  for (const s of src) { assert.match(s, /^assets\/clips\//); assert.ok(videoValide(path.join(dir, 'projet', s)), s); }
+});
+
+test('proxy interrompu (illisible) : régénéré', () => {
+  const banque = banqueFactice('b.mov');
+  const dir = creerPrise({ banque, illus: [{ from: 0, to: 1, kind: 'clip', clip: 'b.mov' }] });
+  assert.equal(build(dir).status, 0);
+  const proxy = path.join(dir, 'projet', sources(dir)[0]);
+  fs.writeFileSync(proxy, Buffer.alloc(1000, 7)); // proxy coupé en cours d'encodage
+  const r = build(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(videoValide(proxy));
 });
