@@ -1,5 +1,6 @@
 // Range un montage fini : copie livrable/ dans le dossier de travail (NAS) et envoie video.mp4 dans l'album Immich.
-// Usage : node outils/publier.mjs <dossier-prise> [nom]
+// Usage : node outils/publier.mjs <dossier-prise> [nom] [--forcer]
+//   Avant tout : contrôle « prêt à poster » (pret.mjs). Un écart arrête tout, sauf avec --forcer.
 //   nom : nom du dossier de destination et du fichier dans Immich (défaut : <dossier parent>-<prise>, ex. test-pitch-prise-180136)
 // Réglages (config.mjs) : dossierTravail, immich.url, immich.album. Sans immich.url : copie seule, envoi Immich ignoré.
 // Clé API Immich : ~/.config/immich/api-key.
@@ -8,13 +9,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.mjs';
+import { controler } from './pret.mjs';
 
 const IMMICH = config.immich.url;
 const NAS = config.dossierTravail;
 const ALBUM = config.immich.album;
 
-const dir = path.resolve(process.argv[2] || '.');
-const nom = process.argv[3] || `${path.basename(path.dirname(dir))}-${path.basename(dir)}`;
+const args = process.argv.slice(2);
+const forcer = args.includes('--forcer');
+const [argDir, argNom] = args.filter((a) => a !== '--forcer');
+const dir = path.resolve(argDir || '.');
+const nom = argNom || `${path.basename(path.dirname(dir))}-${path.basename(dir)}`;
 // Le nom devient un dossier du NAS et un nom de fichier Immich : pas de séparateur ni de « .. » (sortie de livrables/)
 if (/[\\/]/.test(nom) || nom.includes('..') || !nom.trim()) {
   console.error(`nom invalide : « ${nom} ». Sans « / », « \\ » ni « .. ».`);
@@ -23,6 +28,14 @@ if (/[\\/]/.test(nom) || nom.includes('..') || !nom.trim()) {
 const liv = path.join(dir, 'livrable');
 const video = path.join(liv, 'video.mp4');
 if (!fs.existsSync(video)) throw new Error(`pas de ${video}`);
+
+// Prêt à poster ? Sinon rien n'est copié ni envoyé (sauf --forcer).
+const ecarts = controler(dir);
+if (ecarts.length && !forcer) {
+  console.error(`Livrable pas prêt à poster :\n- ${ecarts.join('\n- ')}\nRien n'a été copié. Corriger, ou relancer avec --forcer.`);
+  process.exit(1);
+}
+if (ecarts.length) console.warn(`--forcer : publié malgré ${ecarts.length} écart(s) : ${ecarts.join(' ; ')}`);
 
 // 0. Immich d'abord : clé lue et serveur joignable, sinon rien n'est copié (publication à moitié faite).
 // Immich non configuré : on ne s'y connecte pas du tout, seule la copie est faite.
