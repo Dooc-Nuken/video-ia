@@ -12,6 +12,7 @@ import * as ILL from './illus.mjs';
 import * as FC from './fcproj.mjs';
 import { npx, ligneConcat, urlFichier } from './commandes.mjs';
 import { reglagesSon } from './son.mjs';
+import * as ST from './sous-titres.mjs';
 
 const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
@@ -67,9 +68,7 @@ for (const w of words) {
 }
 
 // ---------- 1. Mots gardés ----------
-const removed = new Set();
-for (const [a, b] of cfg.cuts) for (let i = a; i <= b; i++) removed.add(i);
-const kept = words.map((w, i) => ({ ...w, i })).filter((w) => !removed.has(w.i));
+const kept = ST.garder(words, cfg.cuts);
 if (!kept.length) {
   console.error(`Montage vide : aucun mot conservé (les coupes de config.json couvrent les ${words.length} mots du transcript). Rien n'est généré.`);
   process.exit(1);
@@ -170,56 +169,11 @@ if (!noFfmpeg) {
 }
 
 // ---------- 4. Mots affichés ----------
-const disp = [];
-for (const w of kept) {
-  const fix = cfg.fixes[String(w.i)];
-  const text = fix !== undefined ? fix : w.text;
-  const s = toOut(w.start), e = toOut(w.end);
-  if (s === null) continue;
-  if (text === '') { if (disp.length) disp[disp.length - 1].end = e ?? disp[disp.length - 1].end; continue; }
-  disp.push({ text, start: s, end: e ?? s + 0.2, i: w.i });
-}
+const disp = ST.afficher(kept, cfg.fixes, toOut);
 
-// ---------- 5. Blocs de sous-titres ----------
-const SMALL = new Set(['de', 'la', 'le', 'les', 'et', 'ou', 'que', 'qui', 'un', 'une', 'des', 'du', 'à', 'au', 'aux', 'en', 'pour', 'je', 'tu', 'il', 'elle', 'on', 'ce', 'ma', 'ta', 'sa', 'mon', 'ton', 'son', 'mes', 'tes', 'ses', 'ces', 'cette', 'se', 'me', 'te', 'ne', 'dans', 'sur', 'par', 'avec', 'nous', 'vous', 'si', 'parce', 'mais', 'car', 'donc', 'puis', "j'en", "j'ai", "c'est", "qu'un", "qu'une", "d'un", "d'une", 'y', 'a', 'est', 'sont', 'doit', 'autre', 'très', 'plus', 'tout', 'tous', 'lors', 'alors', 'où', 'comme']);
-const bare = (x) => x.toLowerCase().replace(/[.,!?;:]/g, '');
-const endsSentence = (x) => /[.!?]$/.test(x);
-const endsComma = (x) => /,$/.test(x);
-const MAXW = 3, MAXC = 20;
-const groups = [];
-let g = [];
-const close = () => { if (g.length) groups.push(g); g = []; };
-for (let k = 0; k < disp.length; k++) {
-  const w = disp[k];
-  g.push(w);
-  const next = disp[k + 1];
-  if (!next) { close(); break; }
-  // mots restants jusqu'à la fin de phrase
-  let rest = 0;
-  for (let j = k + 1; j < disp.length; j++) { rest++; if (endsSentence(disp[j].text)) break; }
-  const chars = g.map((x) => x.text).join(' ').length;
-  const pause = next.start - w.end >= 0.5;
-  if (endsSentence(w.text)) { close(); continue; }
-  if (rest === 1) continue; // ne jamais laisser un mot seul en fin de phrase : on l'embarque
-  if (endsComma(w.text) && rest >= 2) {
-    // ne laisse jamais un mot seul après une virgule : couper seulement si le morceau suivant fait ≥ 2 mots
-    let seg = 0; for (let j = k + 1; j < disp.length; j++) { seg++; if (endsComma(disp[j].text) || endsSentence(disp[j].text)) break; }
-    if (seg >= 2 && g.length >= 2) { close(); continue; }
-  }
-  if (g.length >= MAXW || chars >= MAXC || pause) {
-    // ne termine jamais un bloc sur un petit mot : reporter les petits mots de fin au bloc suivant ;
-    // un bloc fait seulement de petits mots ne se ferme pas, il continue (au pire 5 mots)
-    let cut = g.length;
-    while (cut > 0 && SMALL.has(bare(g[cut - 1].text))) cut--;
-    if (cut === 0) { if (g.length < 5) continue; cut = g.length; }
-    const carry = g.splice(cut); close(); g.push(...carry);
-  }
-}
-// Garde-fou : bloc final d'un seul petit mot → fusion avec le précédent (même phrase)
-for (let n = groups.length - 1; n > 0; n--) {
-  const gg = groups[n];
-  if (gg.length === 1 && SMALL.has(bare(gg[0].text)) && !endsSentence(groups[n - 1].at(-1).text)) { groups[n - 1].push(...gg); groups.splice(n, 1); }
-}
+// ---------- 5. Blocs de sous-titres (sous-titres.mjs : règles de montage-reel + typographie française) ----------
+const bare = ST.bare;
+const groups = ST.former(disp);
 groups.forEach((gg, n) => {
   gg.start = Math.max(0.1, gg[0].start - 0.05);
   const nextStart = groups[n + 1] ? Math.max(0.1, groups[n + 1][0].start - 0.05) : total;
@@ -349,7 +303,7 @@ if (habHtml && (!fs.existsSync(habFile) || fs.readFileSync(habFile, 'utf8') !== 
 
 // ---------- 7. SRT ----------
 const ts = (x) => { const ms = Math.round(x * 1000); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
-fs.writeFileSync(path.join(liv, 'sous-titres.srt'), groups.map((gg, n) => `${n + 1}\n${ts(gg.start)} --> ${ts(gg.end)}\n${gg.map((w) => w.text).join(' ')}\n`).join('\n'));
+fs.writeFileSync(path.join(liv, 'sous-titres.srt'), groups.map((gg, n) => `${n + 1}\n${ts(gg.start)} --> ${ts(gg.end)}\n${ST.texte(gg)}\n`).join('\n'));
 
 // ---------- 8. Timeline FCP7 XML (xmeml) vers le rush d'origine ----------
 const FPS = 30;
@@ -384,7 +338,7 @@ const lead = segs[0].srcStart, tail = rushDur - segs.at(-1).srcEnd;
 md += `\nSilences : ${silCount} pauses de plus de ${PAUSE} s ramenées à ~${(KEEP_LEAD + KEEP_TAIL).toFixed(2)} s (${sil.toFixed(1)} s retirées) ; début ${lead.toFixed(1)} s et fin ${tail.toFixed(1)} s de rush muet retirés.\n`;
 md += `\nDurée : rush ${rushDur.toFixed(1)} s → montage ${total.toFixed(1)} s, ${segs.length} plans, ${groups.length} blocs de sous-titres.\n`;
 fs.writeFileSync(path.join(liv, 'coupes.md'), md);
-fs.writeFileSync(path.join(proj, 'captions.json'), JSON.stringify(groups.map((gg) => ({ start: gg.start, end: gg.end, text: gg.map((w) => w.text).join(' ') })), null, 1));
+fs.writeFileSync(path.join(proj, 'captions.json'), JSON.stringify(groups.map((gg) => ({ start: gg.start, end: gg.end, text: ST.texte(gg) })), null, 1));
 
 // ---------- 10. Projet FilmCraft (projet/montage.fcproj) ----------
 let fcproj = null;
