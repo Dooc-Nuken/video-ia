@@ -3,6 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,7 +29,8 @@ const prises = () => {
   }
   return out.sort();
 };
-const safeName = (n) => /^([\w-]+~)?prise-[\w-]+$/.test(n) ? n : null;
+// Seuls les noms listés par prises() sont servis (accents et espaces des séries compris, rien d'autre).
+const safeName = (n) => prises().includes(n) ? n : null;
 const priseDir = (n) => path.join(root, ...n.split('~'));
 const rendu = (n) => {
   const local = path.join(priseDir(n), 'livrable', 'video.mp4');
@@ -75,34 +77,54 @@ function analyse(name) {
   };
 }
 
+// Entrée légère de la liste : nom et titre. Une prise incomplète (juste créée, config illisible) reste listée.
+const resume = (n) => {
+  let titre = n;
+  try { titre = readJson(path.join(priseDir(n), 'config.json')).titre || n; } catch {}
+  return { name: n, titre };
+};
+
 const listDir = (d) => { try { return fs.readdirSync(d).filter((f) => MIME[path.extname(f).toLowerCase()] && !/^(desktop\.ini|thumbs\.db)$/i.test(f)).sort(); } catch { return null; } };
+
+// Plage d'octets d'un en-tête Range : null (pas de plage lisible, on envoie tout), 'invalide' (réponse 416) ou { s, e } bornes incluses.
+function plage(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec((header || '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  let s, e;
+  if (!m[1]) { const n = +m[2]; if (n === 0) return 'invalide'; s = Math.max(0, size - n); e = size - 1; }
+  else { s = +m[1]; e = m[2] ? +m[2] : size - 1; if (e < s) return 'invalide'; e = Math.min(e, size - 1); }
+  return s >= size ? 'invalide' : { s, e };
+}
+
+// pipeline ferme le fichier si le client coupe ou si la lecture échoue (un simple pipe le laisse ouvert).
+const envoyer = (flux, res) => pipeline(flux, res, (err) => { if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('envoi interrompu :', err.message); });
 
 function sendFile(req, res, file) {
   let st;
   try { st = fs.statSync(file); if (!st.isFile()) throw 0; } catch { res.writeHead(404); return res.end('introuvable'); }
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-  if (m) {
-    const s = m[1] ? +m[1] : Math.max(0, st.size - +m[2]);
-    const e = m[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1;
+  const r = plage(req.headers.range, st.size);
+  if (r === 'invalide') { res.writeHead(416, { 'Content-Range': `bytes */${st.size}`, 'Accept-Ranges': 'bytes' }); return res.end(); }
+  if (r) {
+    const { s, e } = r;
     res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${s}-${e}/${st.size}`, 'Content-Length': e - s + 1 });
-    fs.createReadStream(file, { start: s, end: e }).on('error', () => res.destroy()).pipe(res);
+    envoyer(fs.createReadStream(file, { start: s, end: e }), res);
   } else {
     res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size });
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    envoyer(fs.createReadStream(file), res);
   }
 }
 
 const json = (res, o, code = 200) => { res.writeHead(code, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
 
-http.createServer((req, res) => {
+export function traiter(req, res) {
   try {
     const u = new URL(req.url, 'http://x');
     const p = decodeURIComponent(u.pathname);
     let m;
     if (p === '/') return sendFile(req, res, path.join(here, 'index.html'));
-    if (p === '/api/prises') return json(res, prises().map((n) => { const a = analyse(n); return { name: n, titre: a.titre, dureeMontee: a.dureeMontee, phrases: a.phrases.length }; }));
-    if ((m = p.match(/^\/api\/prise\/([^/]+)$/))) { const n = safeName(m[1]); return n && prises().includes(n) ? json(res, analyse(n)) : json(res, { erreur: 'prise inconnue' }, 404); }
+    if (p === '/api/prises') return json(res, prises().map(resume));
+    if ((m = p.match(/^\/api\/prise\/([^/]+)$/))) { const n = safeName(m[1]); return n ? json(res, analyse(n)) : json(res, { erreur: 'prise inconnue' }, 404); }
     if (p === '/api/banque') return json(res, { clips: listDir(BANQUE), ecrans: listDir(ECRANS) });
     if ((m = p.match(/^\/media\/prise\/([^/]+)\/(rush|rendu)$/))) {
       const n = safeName(m[1]); if (!n) return json(res, {}, 404);
@@ -111,5 +133,14 @@ http.createServer((req, res) => {
     }
     if ((m = p.match(/^\/media\/(clips|ecrans)\/([^/]+)$/))) return sendFile(req, res, path.join(m[1] === 'clips' ? BANQUE : ECRANS, path.basename(m[2])));
     res.writeHead(404); res.end('introuvable');
-  } catch (e) { json(res, { erreur: String(e.message || e) }, 500); }
-}).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));
+  } catch (e) {
+    // Le détail (chemins locaux ou du NAS) reste dans le journal du serveur ; le client reçoit un message générique.
+    console.error(`${req.method} ${req.url} :`, e);
+    if (res.headersSent) return res.destroy();
+    json(res, { erreur: 'erreur serveur' }, 500);
+  }
+}
+
+// Lancé directement (node serveur.mjs) : écoute. Importé (tests) : n'écoute pas.
+const principal = (() => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
+if (principal) http.createServer(traiter).listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Page de relecture : http://localhost:${PORT}`));
