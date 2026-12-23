@@ -28,16 +28,6 @@ test('habillage : les signes dollar des cartes restent tels quels', () => {
   }
 });
 
-test('GSAP chargé depuis jsDelivr avec integrity et crossorigin', () => {
-  const dir = creerPrise();
-  const r = build(dir);
-  assert.equal(r.status, 0, r.stderr);
-  const balise = lire(dir, 'projet', 'index.html').match(/<script[^>]*cdn\.jsdelivr\.net\/npm\/gsap[^>]*>/)?.[0];
-  assert.ok(balise, 'balise GSAP absente');
-  assert.match(balise, /\bintegrity="sha(256|384|512)-[A-Za-z0-9+/=]+"/);
-  assert.match(balise, /\bcrossorigin="anonymous"/);
-});
-
 test('config.json sans cuts, fixes, keywords ni origin : valeurs par défaut', () => {
   const dir = creerPrise({ cuts: undefined, fixes: undefined, keywords: undefined, origin: undefined });
   const r = build(dir);

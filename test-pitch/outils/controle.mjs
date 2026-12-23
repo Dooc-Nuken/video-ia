@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { npx } from './commandes.mjs';
 import { lireEbur128 } from './volume.mjs';
+import { hyperframes } from './hyperframes.mjs';
 
 const dir = path.resolve(process.argv[2]);
 const coverAt = process.argv[3] || '1.5';
@@ -12,8 +12,7 @@ const proj = path.join(dir, 'projet');
 const liv = path.join(dir, 'livrable');
 const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
 const env = { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' };
-// Sans shell : chaque chemin est un argument entier, sans guillemets ajoutés (npx passe par commandes.mjs)
-const sh = (cmd, args, opts = {}) => (cmd === 'npx' ? npx : (a, o) => execFileSync(cmd, a, o))(args, { encoding: 'utf8', env, maxBuffer: 1 << 26, ...opts });
+const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', env, maxBuffer: 1 << 26, ...opts });
 
 // 1. Livrable vidéo : image du rendu HyperFrames, son = rendu remesuré (cible -13 LUFS, crête <= -1 dBTP)
 // Deux passes : on mesure, on applique le gain manquant puis un limiteur ; le limiteur mange un peu de volume, donc on remesure
@@ -36,7 +35,7 @@ if (Math.abs(CIBLE - I) > 0.3) { gain += CIBLE - I; livre(gain); ({ I, TP } = me
 // 3. Retranscription du rendu
 const ctl = path.join(proj, '.controle');
 fs.mkdirSync(ctl, { recursive: true });
-sh('npx', ['hyperframes', 'transcribe', video, '--dir', ctl, '--model', 'small', '--language', 'fr', '--json'], { stdio: ['ignore', 'pipe', 'ignore'] });
+hyperframes(['transcribe', video, '--dir', ctl, '--model', 'small', '--language', 'fr', '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 const got = JSON.parse(fs.readFileSync(path.join(ctl, 'transcript.json'), 'utf8'));
 
 // 4. Comparaison mot à mot avec le texte attendu (mots gardés du rush, transcription brute)
@@ -61,7 +60,7 @@ const match = dp[0][0];
 
 // 5. Cover : image du montage HyperFrames (accroche + sous-titre)
 const snap = path.join(ctl, 'cover');
-sh('npx', ['hyperframes', 'snapshot', proj, '--at', coverAt, '--no-end', '--output', snap], { stdio: 'ignore' });
+hyperframes(['snapshot', proj, '--at', coverAt, '--no-end', '--output', snap], { stdio: 'ignore' });
 const png = fs.readdirSync(snap).find((f) => f.endsWith('.png'));
 fs.copyFileSync(path.join(snap, png), path.join(liv, 'cover.png'));
 fs.copyFileSync(path.join(proj, 'etalonnage-3-intensites.png'), path.join(liv, 'etalonnage-3-intensites.png'));

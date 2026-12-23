@@ -66,6 +66,7 @@ Le projet HyperFrames de la prise reste modifiable (`projet/index.html`).
 Obligatoire :
 - **Node.js**, version récente.
 - **ffmpeg** (ffprobe est fourni avec), accessible dans le `PATH`.
+- **HyperFrames** à la version fixée par `package.json` : `npm install` à la racine du dépôt.
 - **Les skills HyperFrames** de HeyGen (rendu HTML vers MP4, sous-titres, mixage). Ils sont déjà dans `.claude/skills/` de ce dépôt, aux versions de `skills-lock.json`. Pour les mettre à jour : `npx skills add heygen-com/hyperframes --all`.
 - **Un modèle de transcription local** : `npx hyperframes models install parakeet` (multilingue). Avec whisper, passer `--model small --language fr` : le modèle par défaut `small.en` traduit en anglais.
 
@@ -75,7 +76,20 @@ En option :
 
 Deux réglages à connaître :
 - `npx hyperframes init` réinstalle les skills en global à chaque projet. Ajouter `--skip-skills`.
-- Préfixer les commandes HyperFrames par `HYPERFRAMES_NO_TELEMETRY=1` pour couper l'envoi de statistiques.
+- Préfixer les commandes HyperFrames tapées à la main par `HYPERFRAMES_NO_TELEMETRY=1` pour couper l'envoi de statistiques (les scripts le font déjà).
+
+## Hors ligne
+
+Une fois installé, un montage tourne sans réseau : pas de quota, pas d'envoi de la vidéo, pas de service en ligne.
+
+Installé une fois (réseau nécessaire) :
+- `npm install` : HyperFrames, à la version fixée dans `package.json` (versions exactes dans `package-lock.json`) ;
+- le modèle de transcription (`npx hyperframes models install parakeet`) ;
+- ffmpeg, et FilmCraft en option.
+
+Ne sort jamais du PC : le rush, la transcription, le montage et le livrable. GSAP (animations) est copié dans le dépôt (`test-pitch/outils/vendor/`, voir `LISEZMOI.md`) et dans chaque projet, au lieu d'être chargé depuis un CDN. Les scripts lancent la version installée de HyperFrames, jamais `npx --yes`, toujours avec `HYPERFRAMES_NO_TELEMETRY=1`.
+
+Seules étapes en réseau, toutes facultatives : `publier.mjs` (NAS, Immich), les photos CC0 et bruitages Openverse cherchés en ligne, et la finition IA payante si elle est un jour ajoutée (issue 38).
 
 ## Premier montage
 

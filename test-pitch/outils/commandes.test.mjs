@@ -5,22 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { npx, ligneConcat, urlFichier, valeurFiltre } from './commandes.mjs';
+import { ligneConcat, urlFichier, valeurFiltre } from './commandes.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'video-ia-chemins-'));
-
-test('npx : un chemin avec espace et & reste un seul argument, sans shell', () => {
-  // Paquet local qui affiche ses arguments
-  const d = tmp();
-  fs.mkdirSync(path.join(d, 'pkg'));
-  fs.writeFileSync(path.join(d, 'pkg', 'package.json'), JSON.stringify({ name: 'echo-args', version: '1.0.0', bin: { 'echo-args': 'e.js' } }));
-  fs.writeFileSync(path.join(d, 'pkg', 'e.js'), '#!/usr/bin/env node\nconsole.log(JSON.stringify(process.argv.slice(2)));\n');
-  const temoin = path.join(d, 'pwned');
-  const chemin = path.join(d, `mon projet & echo x> "${temoin}"`.replace(/"/g, ''));
-  const out = npx(['--yes', '--package', path.join(d, 'pkg'), '--', 'echo-args', chemin, '50%'], { encoding: 'utf8', cwd: d });
-  assert.deepEqual(JSON.parse(out.trim().split('\n').at(-1)), [chemin, '50%']);
-  assert.ok(!fs.existsSync(temoin), 'le & a été exécuté par un shell');
-});
 
 test('liste de concaténation : apostrophe échappée, ffmpeg trouve le fichier', () => {
   const d = path.join(tmp(), "D'Artagnan à l'écran");
