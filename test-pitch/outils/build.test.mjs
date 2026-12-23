@@ -111,3 +111,13 @@ test('proxy interrompu (illisible) : régénéré', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.ok(videoValide(proxy));
 });
+
+test('chemin avec apostrophe, espace, #, % et accents : montage complet et timeline juste', () => {
+  const dir = creerPrise({}, { dossier: "D'Artagnan #2 à 100% été" });
+  const r = lancer('build.mjs', [dir, '--no-filmcraft']); // avec ffmpeg : plans, liste de concaténation, montage.mp4
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.statSync(path.join(dir, 'projet', 'montage.mp4')).size > 0);
+  const url = lire(dir, 'livrable', 'timeline.xml').match(/<pathurl>(.*?)<\/pathurl>/)[1];
+  const retour = decodeURIComponent(new URL(url).pathname);
+  assert.equal(path.normalize(process.platform === 'win32' ? retour.slice(1) : retour), path.join(dir, 'projet', 'rush.mp4'));
+});
