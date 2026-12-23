@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import * as ILL from './illus.mjs';
 import * as FC from './fcproj.mjs';
 import { npx, ligneConcat, urlFichier } from './commandes.mjs';
+import { reglagesSon } from './son.mjs';
 
 const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
@@ -161,8 +162,8 @@ if (!noFfmpeg) {
   // +4 dB à 3 kHz et +1,5 dB au-dessus de 7 kHz (présence), de-esser, compresseur doux (voix chuchotée plus régulière), -13 LUFS / -1 dBTP.
   // Retour du 10/12 : à -14 LUFS avec les anciens réglages (passe-haut 80, clarté 2,5), la voix paraissait trop basse sur téléphone ;
   // ces réglages la rendent 3 dB plus forte une fois les graves inaudibles retirés (mesure tests-son de prise-173349).
-  // config.son change ces valeurs (souffle : débruitage en dB, 0 = aucun) ; mêmes valeurs d'origine dans atelier-video/ui/reglages.js
-  const son = { graves: 120, piece: 2.5, clarte: 4, siffle: 0.4, souffle: 0, ...cfg.son };
+  // config.son change ces valeurs (souffle : débruitage en dB, 0 = aucun) ; valeurs d'origine dans son.mjs
+  const son = reglagesSon(cfg);
   const voice = [`highpass=f=${son.graves}`, 'lowshelf=f=200:g=-4', son.souffle > 0 && `afftdn=nr=${son.souffle}:nf=-50:tn=1`, `equalizer=f=320:t=q:w=1:g=${-son.piece}`, `equalizer=f=3000:t=q:w=0.8:g=${son.clarte}`, 'highshelf=f=7000:g=1.5', son.siffle > 0 && `deesser=i=${son.siffle}`, 'acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=4', 'loudnorm=I=-13:TP=-1:LRA=7', 'aresample=48000'].filter(Boolean).join(',');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'liste.txt'), '-af', voice,
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', path.join(proj, 'montage.mp4')], { stdio: 'inherit' });
