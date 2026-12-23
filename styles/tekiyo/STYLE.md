@@ -1,6 +1,6 @@
 # Style : tekiyo
 
-Reel « on redesign des identités en premium » (Tekiyo, @tekiyo_, 01/12/2026, https://www.instagram.com/reel/DgadnDEpnTp/), mesuré le 06/12/2026 avec `mesure-style.mjs` + lecture des 10 planches et du spectre. Fichier : `//192.168.1.252/video-ia/references/tekiyo/DgadnDEpnTp.mp4`. Un seul reel mesuré : à confirmer sur 1 ou 2 autres du compte.
+Reel « on redesign des identités en premium » (Tekiyo, @tekiyo_, 01/12/2026, https://www.instagram.com/reel/DgadnDEpnTp/), mesuré le 06/12/2026 avec `mesure-style.mjs` + lecture des 10 planches et du spectre. Fichier : `references/tekiyo/DgadnDEpnTp.mp4` dans le dossier de travail (voir config.local.json). Un seul reel mesuré : à confirmer sur 1 ou 2 autres du compte.
 
 Genre : avant / après de sites et de logos de petites entreprises, voix off de l'auteur, aucun visage réel.
 
