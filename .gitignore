@@ -38,3 +38,7 @@ test-pitch/prise-*/
 styles/*/images/
 # Cache HyperFrames (chemins locaux)
 demo/.hyperframes/
+
+# Réglages de l'installation (copie de config.local.example.json) et dossier de travail par défaut
+config.local.json
+/travail/

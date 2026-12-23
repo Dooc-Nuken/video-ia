@@ -1,6 +1,6 @@
 # Style : melvynx
 
-Reel « setup de montage IA » (@melvynxdev, 02/11/2026, https://www.instagram.com/reels/DfOvPAZDk4V/), mesuré le 06/12/2026 avec `mesure-style.mjs` + lecture des 9 planches et du spectre. Fichier : `//192.168.1.252/video-ia/references/melvynx/DfOvPAZDk4V.mp4`. Un seul reel mesuré : à confirmer sur 1 ou 2 autres.
+Reel « setup de montage IA » (@melvynxdev, 02/11/2026, https://www.instagram.com/reels/DfOvPAZDk4V/), mesuré le 06/12/2026 avec `mesure-style.mjs` + lecture des 9 planches et du spectre. Fichier : `references/melvynx/DfOvPAZDk4V.mp4` dans le dossier de travail (voir config.local.json). Un seul reel mesuré : à confirmer sur 1 ou 2 autres.
 
 ## Structure
 - 98 s, 1080×1920, 30 i/s. Tutoriel en 4 étapes, une étape toutes les 15 à 25 s.

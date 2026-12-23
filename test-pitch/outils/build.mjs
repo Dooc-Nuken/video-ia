@@ -1,5 +1,6 @@
 // Montage d'une prise face caméra selon le skill montage-reel.
-// Usage : node outils/build.mjs <dossier-prise> [--no-ffmpeg] [--no-filmcraft]
+// Usage : node outils/build.mjs <dossier-prise> [--no-ffmpeg] [--no-filmcraft] [--ecraser-filmcraft]
+// Un montage.fcproj retouché à la main est gardé en montage.<date UTC>.fcproj.bak avant d'être recréé (sauf --ecraser-filmcraft).
 // Entrées : <prise>/config.json, <prise>/projet/transcript.json, <prise>/projet/<rush>.mp4
 // Sorties : projet/montage.mp4 (coupes + voix traitée), projet/index.html (cadrages, étalonnage,
 // sous-titres), projet/segments.json, livrable/sous-titres.srt, livrable/timeline.xml, livrable/coupes.md,
@@ -9,24 +10,46 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as ILL from './illus.mjs';
 import * as FC from './fcproj.mjs';
+import { ligneConcat, urlFichier } from './commandes.mjs';
+import { reglagesSon } from './son.mjs';
+import * as ST from './sous-titres.mjs';
 import { hyperframes } from './hyperframes.mjs';
 
 const dir = path.resolve(process.argv[2]);
 const noFfmpeg = process.argv.includes('--no-ffmpeg');
 const noFilmcraft = process.argv.includes('--no-filmcraft');
+const ecraserFilmcraft = process.argv.includes('--ecraser-filmcraft');
 const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+// Champs facultatifs de config.json (aussi lus par fcproj.mjs)
+cfg.cuts ??= [];
+cfg.fixes ??= {};
+cfg.keywords ??= [];
+cfg.origin ??= '50% 50%';
 const proj = path.join(dir, 'projet');
 const liv = path.join(dir, 'livrable');
-fs.mkdirSync(liv, { recursive: true });
 const words = JSON.parse(fs.readFileSync(path.join(proj, 'transcript.json'), 'utf8'));
 const rush = path.join(proj, cfg.rush);
-const rushDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', rush]).toString());
+// ffmpeg et ffprobe doivent être dans le PATH : message clair s'ils manquent
+const requis = (r, nom) => {
+  if (r.error?.code === 'ENOENT') { console.error(`${nom} introuvable : ffmpeg est requis (ffmpeg et ffprobe dans le PATH).`); process.exit(1); }
+  if (r.error) throw r.error;
+  return r;
+};
+const probe = requis(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', rush], { encoding: 'utf8' }), 'ffprobe');
+if (probe.status !== 0) throw new Error(`ffprobe ${rush} : ${probe.stderr.trim()}`);
+const rushDur = parseFloat(probe.stdout);
 
 // ---------- 0. Fins de mots : Parakeet colle le silence suivant au dernier mot d'une phrase ----------
 // On cherche les silences réels (silencedetect) et on arrête le mot au début du silence qu'il contient.
+// Cache : silences.json (tableau, lu aussi par atelier-video) + silences.rush.json (empreinte du rush qui l'a produit).
+// Rush changé ou cache sans empreinte : on recalcule.
 const silFile = path.join(proj, 'silences.json');
-if (!fs.existsSync(silFile)) {
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-i', rush, '-vn', '-af', 'highpass=f=80,silencedetect=noise=-55dB:d=0.3', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+const silRush = path.join(proj, 'silences.rush.json');
+const stRush = fs.statSync(rush);
+const empreinte = JSON.stringify({ nom: cfg.rush, taille: stRush.size, mtimeMs: Math.round(stRush.mtimeMs) });
+const cacheValide = (() => { try { return fs.existsSync(silFile) && JSON.stringify(JSON.parse(fs.readFileSync(silRush, 'utf8'))) === empreinte; } catch { return false; } })();
+if (!cacheValide) {
+  const r = requis(spawnSync('ffmpeg', ['-hide_banner', '-i', rush, '-vn', '-af', 'highpass=f=80,silencedetect=noise=-55dB:d=0.3', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }), 'ffmpeg');
   const sil = [];
   let st = null;
   for (const line of r.stderr.split('\n')) {
@@ -35,6 +58,7 @@ if (!fs.existsSync(silFile)) {
   }
   if (st !== null) sil.push([st, rushDur]);
   fs.writeFileSync(silFile, JSON.stringify(sil));
+  fs.writeFileSync(silRush, empreinte);
 }
 const silences = JSON.parse(fs.readFileSync(silFile, 'utf8'));
 let clipped = 0;
@@ -45,9 +69,12 @@ for (const w of words) {
 }
 
 // ---------- 1. Mots gardés ----------
-const removed = new Set();
-for (const [a, b] of cfg.cuts) for (let i = a; i <= b; i++) removed.add(i);
-const kept = words.map((w, i) => ({ ...w, i })).filter((w) => !removed.has(w.i));
+const kept = ST.garder(words, cfg.cuts);
+if (!kept.length) {
+  console.error(`Montage vide : aucun mot conservé (les coupes de config.json couvrent les ${words.length} mots du transcript). Rien n'est généré.`);
+  process.exit(1);
+}
+fs.mkdirSync(liv, { recursive: true });
 
 // ---------- 2. Segments ----------
 const PAUSE = 0.5;      // au-delà : silence raccourci
@@ -113,6 +140,8 @@ const toOut = (src) => {
   for (const s of segs) if (src >= s.srcStart - 1e-6 && src <= s.srcEnd + 1e-6) return s.outStart + (src - s.srcStart);
   return null;
 };
+// Date de segments.json avant de le réécrire : sert à repérer un montage.fcproj retouché (fcproj.mjs)
+const segAvantMs = (() => { try { return fs.statSync(path.join(proj, 'segments.json')).mtimeMs; } catch { return null; } })();
 fs.writeFileSync(path.join(proj, 'segments.json'), JSON.stringify({ total, segs }, null, 1));
 
 // ---------- 3. ffmpeg : coupes + voix ----------
@@ -126,71 +155,26 @@ if (!noFfmpeg) {
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', s.srcStart.toFixed(3), '-i', rush, '-t', s.dur.toFixed(3),
       '-vf', 'fps=30', '-af', `aresample=48000,afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, s.dur - 0.012).toFixed(3)}:d=0.012`,
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', f], { stdio: 'inherit' });
-    list.push(`file '${f.replace(/\\/g, '/')}'`);
+    list.push(ligneConcat(f));
   });
   fs.writeFileSync(path.join(tmp, 'liste.txt'), list.join('\n'));
   // Voix : passe-haut 120 Hz et -4 dB sous 200 Hz (graves que le haut-parleur d'un téléphone ne joue pas), creux 320 Hz (effet pièce),
   // +4 dB à 3 kHz et +1,5 dB au-dessus de 7 kHz (présence), de-esser, compresseur doux (voix chuchotée plus régulière), -13 LUFS / -1 dBTP.
   // Retour du 10/12 : à -14 LUFS avec les anciens réglages (passe-haut 80, clarté 2,5), la voix paraissait trop basse sur téléphone ;
   // ces réglages la rendent 3 dB plus forte une fois les graves inaudibles retirés (mesure tests-son de prise-173349).
-  // config.son change ces valeurs (souffle : débruitage en dB, 0 = aucun) ; mêmes valeurs d'origine dans atelier-video/ui/reglages.js
-  const son = { graves: 120, piece: 2.5, clarte: 4, siffle: 0.4, souffle: 0, ...cfg.son };
+  // config.son change ces valeurs (souffle : débruitage en dB, 0 = aucun) ; valeurs d'origine dans son.mjs
+  const son = reglagesSon(cfg);
   const voice = [`highpass=f=${son.graves}`, 'lowshelf=f=200:g=-4', son.souffle > 0 && `afftdn=nr=${son.souffle}:nf=-50:tn=1`, `equalizer=f=320:t=q:w=1:g=${-son.piece}`, `equalizer=f=3000:t=q:w=0.8:g=${son.clarte}`, 'highshelf=f=7000:g=1.5', son.siffle > 0 && `deesser=i=${son.siffle}`, 'acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=4', 'loudnorm=I=-13:TP=-1:LRA=7', 'aresample=48000'].filter(Boolean).join(',');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'liste.txt'), '-af', voice,
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', path.join(proj, 'montage.mp4')], { stdio: 'inherit' });
 }
 
 // ---------- 4. Mots affichés ----------
-const disp = [];
-for (const w of kept) {
-  const fix = cfg.fixes[String(w.i)];
-  const text = fix !== undefined ? fix : w.text;
-  const s = toOut(w.start), e = toOut(w.end);
-  if (s === null) continue;
-  if (text === '') { if (disp.length) disp[disp.length - 1].end = e ?? disp[disp.length - 1].end; continue; }
-  disp.push({ text, start: s, end: e ?? s + 0.2, i: w.i });
-}
+const disp = ST.afficher(kept, cfg.fixes, toOut);
 
-// ---------- 5. Blocs de sous-titres ----------
-const SMALL = new Set(['de', 'la', 'le', 'les', 'et', 'ou', 'que', 'qui', 'un', 'une', 'des', 'du', 'à', 'au', 'aux', 'en', 'pour', 'je', 'tu', 'il', 'elle', 'on', 'ce', 'ma', 'ta', 'sa', 'mon', 'ton', 'son', 'mes', 'tes', 'ses', 'ces', 'cette', 'se', 'me', 'te', 'ne', 'dans', 'sur', 'par', 'avec', 'nous', 'vous', 'si', 'parce', 'mais', 'car', 'donc', 'puis', "j'en", "j'ai", "c'est", "qu'un", "qu'une", "d'un", "d'une", 'y', 'a', 'est', 'sont', 'doit', 'autre', 'très', 'plus', 'tout', 'tous', 'lors', 'alors', 'où', 'comme']);
-const bare = (x) => x.toLowerCase().replace(/[.,!?;:]/g, '');
-const endsSentence = (x) => /[.!?]$/.test(x);
-const endsComma = (x) => /,$/.test(x);
-const MAXW = 3, MAXC = 20;
-const groups = [];
-let g = [];
-const close = () => { if (g.length) groups.push(g); g = []; };
-for (let k = 0; k < disp.length; k++) {
-  const w = disp[k];
-  g.push(w);
-  const next = disp[k + 1];
-  if (!next) { close(); break; }
-  // mots restants jusqu'à la fin de phrase
-  let rest = 0;
-  for (let j = k + 1; j < disp.length; j++) { rest++; if (endsSentence(disp[j].text)) break; }
-  const chars = g.map((x) => x.text).join(' ').length;
-  const pause = next.start - w.end >= 0.5;
-  if (endsSentence(w.text)) { close(); continue; }
-  if (rest === 1) continue; // ne jamais laisser un mot seul en fin de phrase : on l'embarque
-  if (endsComma(w.text) && rest >= 2) {
-    // ne laisse jamais un mot seul après une virgule : couper seulement si le morceau suivant fait ≥ 2 mots
-    let seg = 0; for (let j = k + 1; j < disp.length; j++) { seg++; if (endsComma(disp[j].text) || endsSentence(disp[j].text)) break; }
-    if (seg >= 2 && g.length >= 2) { close(); continue; }
-  }
-  if (g.length >= MAXW || chars >= MAXC || pause) {
-    // ne termine jamais un bloc sur un petit mot : reporter les petits mots de fin au bloc suivant ;
-    // un bloc fait seulement de petits mots ne se ferme pas, il continue (au pire 5 mots)
-    let cut = g.length;
-    while (cut > 0 && SMALL.has(bare(g[cut - 1].text))) cut--;
-    if (cut === 0) { if (g.length < 5) continue; cut = g.length; }
-    const carry = g.splice(cut); close(); g.push(...carry);
-  }
-}
-// Garde-fou : bloc final d'un seul petit mot → fusion avec le précédent (même phrase)
-for (let n = groups.length - 1; n > 0; n--) {
-  const gg = groups[n];
-  if (gg.length === 1 && SMALL.has(bare(gg[0].text)) && !endsSentence(groups[n - 1].at(-1).text)) { groups[n - 1].push(...gg); groups.splice(n, 1); }
-}
+// ---------- 5. Blocs de sous-titres (sous-titres.mjs : règles de montage-reel + typographie française) ----------
+const bare = ST.bare;
+const groups = ST.former(disp);
 groups.forEach((gg, n) => {
   gg.start = Math.max(0.1, gg[0].start - 0.05);
   const nextStart = groups[n + 1] ? Math.max(0.1, groups[n + 1][0].start - 0.05) : total;
@@ -211,17 +195,25 @@ const versOut = (src) => toOut(src) ?? segs.find((s) => s.srcStart > src)?.outSt
 const outOfWord = (i) => versOut(words[i].start);
 // Clips de la banque (kind "clip", champ `clip` = nom de fichier) : proxy muet 1080x1920 dans projet/assets/clips
 const banque = path.resolve(dir, cfg.banque ?? '../../banque/clips');
+// Durée d'une vidéo, ou null si elle est illisible (proxy coupé en cours d'encodage)
+const dureeVideo = (f) => { const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }); const d = parseFloat(r.stdout); return r.status === 0 && d > 0 ? d : null; };
 for (const x of cfg.illus || []) {
   if (x.kind !== 'clip') continue;
-  const rel = `assets/clips/${path.parse(x.clip).name}.mp4`;
+  // Nom complet du clip, extension comprise : a.mov et a.mp4 ont chacun leur proxy (a.mov.mp4, a.mp4.mp4)
+  const rel = `assets/clips/${x.clip.replace(/[\\/]/g, '__')}.mp4`;
   const out = path.join(proj, rel);
-  if (!fs.existsSync(out)) {
+  let clipDur = fs.existsSync(out) ? dureeVideo(out) : null;
+  if (clipDur === null) {
+    // Encodé dans un fichier temporaire puis renommé : un encodage interrompu ne laisse pas de proxy cassé
     fs.mkdirSync(path.dirname(out), { recursive: true });
+    const tmpOut = out.replace(/\.mp4$/, '.partiel.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(banque, x.clip), '-an', '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30',
-      '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '15', '-movflags', '+faststart', out], { stdio: 'inherit' });
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '15', '-movflags', '+faststart', tmpOut], { stdio: 'inherit' });
+    fs.renameSync(tmpOut, out);
+    clipDur = dureeVideo(out);
   }
   x.src = rel;
-  x.clipDur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).toString());
+  x.clipDur = clipDur;
 }
 // Champs `debut` / `fin` d'une illustration : secondes en plus (+) ou en moins (−) à l'apparition et à la fermeture
 const spans = (cfg.illus || []).map((x) => {
@@ -306,19 +298,20 @@ const habIllus = illus.filter((_, k) => cfg.illus[k].kind !== 'clip');
 const habHtml = habIllus.length ? html
   .replace('background: #000;', 'background: transparent;')
   .replace(/<div id="cam">[\s\S]*?\n      <\/div>\n      <div id="illus">/, '<div id="illus">')
-  .replace(/<div id="illus">[\s\S]*?\n      <\/div>\n      <div id="captions"[\s\S]*?\n      <\/div>\n/, `<div id="illus">\n${habIllus.map((x) => x.html).join('\n')}\n      </div>\n`)
-  .replace(/const tl = gsap\.timeline\(\{ paused: true \}\);\n[\s\S]*?      window\.__timelines/, `const tl = gsap.timeline({ paused: true });\n${habIllus.map((x) => x.js).join('')}      window.__timelines`) : null;
+  // Remplacements par fonction : le texte des cartes est recopié tel quel (une chaîne interpréterait « $$ », « $& »…)
+  .replace(/<div id="illus">[\s\S]*?\n      <\/div>\n      <div id="captions"[\s\S]*?\n      <\/div>\n/, () => `<div id="illus">\n${habIllus.map((x) => x.html).join('\n')}\n      </div>\n`)
+  .replace(/const tl = gsap\.timeline\(\{ paused: true \}\);\n[\s\S]*?      window\.__timelines/, () => `const tl = gsap.timeline({ paused: true });\n${habIllus.map((x) => x.js).join('')}      window.__timelines`) : null;
 const habFile = path.join(proj, 'habillage.html');
 if (habHtml && (!fs.existsSync(habFile) || fs.readFileSync(habFile, 'utf8') !== habHtml)) fs.writeFileSync(habFile, habHtml);
 
 // ---------- 7. SRT ----------
 const ts = (x) => { const ms = Math.round(x * 1000); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
-fs.writeFileSync(path.join(liv, 'sous-titres.srt'), groups.map((gg, n) => `${n + 1}\n${ts(gg.start)} --> ${ts(gg.end)}\n${gg.map((w) => w.text).join(' ')}\n`).join('\n'));
+fs.writeFileSync(path.join(liv, 'sous-titres.srt'), groups.map((gg, n) => `${n + 1}\n${ts(gg.start)} --> ${ts(gg.end)}\n${ST.texte(gg)}\n`).join('\n'));
 
 // ---------- 8. Timeline FCP7 XML (xmeml) vers le rush d'origine ----------
 const FPS = 30;
 const fr = (x) => Math.round(x * FPS);
-const rushUrl = 'file://localhost/' + rush.replace(/\\/g, '/').replace(/ /g, '%20');
+const rushUrl = urlFichier(rush);
 const rate = `<rate><timebase>${FPS}</timebase><ntsc>FALSE</ntsc></rate>`;
 const fileDef = `<file id="rush"><name>${cfg.rush}</name><pathurl>${rushUrl}</pathurl>${rate}<duration>${fr(rushDur)}</duration><media><video><samplecharacteristics><width>1080</width><height>1920</height></samplecharacteristics></video><audio><channelcount>1</channelcount></audio></media></file>`;
 // Bornes en images entières : chaque plan finit où le suivant commence (sinon un arrondi les fait chevaucher d'une image)
@@ -348,7 +341,7 @@ const lead = segs[0].srcStart, tail = rushDur - segs.at(-1).srcEnd;
 md += `\nSilences : ${silCount} pauses de plus de ${PAUSE} s ramenées à ~${(KEEP_LEAD + KEEP_TAIL).toFixed(2)} s (${sil.toFixed(1)} s retirées) ; début ${lead.toFixed(1)} s et fin ${tail.toFixed(1)} s de rush muet retirés.\n`;
 md += `\nDurée : rush ${rushDur.toFixed(1)} s → montage ${total.toFixed(1)} s, ${segs.length} plans, ${groups.length} blocs de sous-titres.\n`;
 fs.writeFileSync(path.join(liv, 'coupes.md'), md);
-fs.writeFileSync(path.join(proj, 'captions.json'), JSON.stringify(groups.map((gg) => ({ start: gg.start, end: gg.end, text: gg.map((w) => w.text).join(' ') })), null, 1));
+fs.writeFileSync(path.join(proj, 'captions.json'), JSON.stringify(groups.map((gg) => ({ start: gg.start, end: gg.end, text: ST.texte(gg) })), null, 1));
 
 // ---------- 10. Projet FilmCraft (projet/montage.fcproj) ----------
 let fcproj = null;
@@ -358,6 +351,8 @@ else if (!noFilmcraft) {
   if (habHtml && (!fs.existsSync(habMov) || fs.statSync(habMov).mtimeMs < fs.statSync(habFile).mtimeMs)) {
     hyperframes(['render', proj, '-c', 'habillage.html', '--format', 'mov', '-o', habMov], { stdio: 'inherit' });
   }
+  const bak = FC.sauverRetouches(proj, segAvantMs, { ecraser: ecraserFilmcraft });
+  if (bak) console.log(`Projet FilmCraft retouché : copie gardée dans ${bak}`);
   fcproj = FC.build({ proj, cfg, segs, total, groups, clips: bankClips, habillage: habHtml ? habMov : null, grading: grade, cadre });
 }
 console.log(JSON.stringify({ clipped, total, segs: segs.length, groups: groups.length, rushDur, fcproj }));

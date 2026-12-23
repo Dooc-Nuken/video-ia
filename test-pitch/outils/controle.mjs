@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { lireEbur128 } from './volume.mjs';
 import { hyperframes } from './hyperframes.mjs';
 
 const dir = path.resolve(process.argv[2]);
@@ -18,10 +19,10 @@ const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8',
 // et on corrige une fois. (Avant : loudnorm en une passe à -14, qui tombait à côté et sonnait bas sur téléphone, retour du 10/12.)
 const CIBLE = -13;
 const video = path.join(liv, 'video.mp4');
+// Mesure invalide (pas de « Summary: ») : arrêt avant toute correction de volume
 const mesure = (f) => {
   const eb = spawnSync('ffmpeg', ['-hide_banner', '-i', f, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).stderr;
-  const summary = eb.slice(eb.lastIndexOf('Summary:'));
-  return { I: +(summary.match(/I:\s+(-?[\d.]+) LUFS/) || [])[1], TP: +(summary.match(/Peak:\s+(-?[\d.]+) dBFS/) || [])[1] };
+  try { return lireEbur128(eb); } catch (e) { console.error(`${path.basename(f)} : ${e.message}`); process.exit(1); }
 };
 const livre = (gain) => sh('ffmpeg', ['-v', 'error', '-y', '-i', path.join(proj, 'rendu.mp4'), '-c:v', 'copy', '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:level=false,aresample=48000`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', video]);
 let gain = CIBLE - mesure(path.join(proj, 'rendu.mp4')).I;

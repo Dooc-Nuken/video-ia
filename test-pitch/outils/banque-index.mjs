@@ -4,14 +4,15 @@
 //   node test-pitch/outils/banque-index.mjs            scanne les nouveaux fichiers, refait index.md
 //   node test-pitch/outils/banque-index.mjs --fusion   fusionne les étiquettes de .etiquettes/*.json, refait index.md
 //   node test-pitch/outils/banque-index.mjs --md       refait seulement index.md (après une retouche de index.json)
-// Racine : VIDEO_IA (défaut //192.168.1.252/video-ia). Dossiers lus : banque/clips, banque/musique, banque/sons, ecrans.
+// Racine : le dossier de travail (dossierTravail de config.local.json, sinon VIDEO_IA, voir config.mjs). Dossiers lus : banque/clips, banque/musique, banque/sons, ecrans.
 // Écrit dans banque/ : index.json (une entrée par fichier), index.md (une ligne par fichier, à grep),
 // .planches/<id>.jpg (6 images du clip en 3x2), .etiquettes/ (ce que les sous-agents écrivent).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { config } from './config.mjs';
 
-const RACINE = (process.env.VIDEO_IA || '//192.168.1.252/video-ia').replace(/\\/g, '/');
+const RACINE = config.dossierTravail.replace(/\\/g, '/');
 const B = RACINE + '/banque', L = B + '/index.json', PL = B + '/.planches', ET = B + '/.etiquettes';
 const DOSSIERS = { 'banque/clips': 'clip', 'banque/musique': 'musique', 'banque/sons': 'son', 'ecrans': 'ecran' };
 const VID = /\.(mp4|mov|m4v|mkv|webm)$/i, IMG = /\.(jpe?g|png|webp|heic)$/i, AUD = /\.(mp3|wav|m4a|ogg|flac|aac)$/i;

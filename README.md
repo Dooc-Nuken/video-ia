@@ -150,16 +150,28 @@ Principaux scripts de `test-pitch/outils/` :
 - `build.mjs` : monte une prise à partir de `config.json` et de la transcription.
 - `phrases.mjs` : découpe la transcription en phrases numérotées, plus faciles à lire que le JSON.
 - `controle.mjs` : contrôle final. Livre `video.mp4`, retranscrit la vidéo, la compare au texte attendu et mesure le volume.
+- `pret.mjs` : contrôle « prêt à poster » du livrable (format 9:16, codecs, 3 min au plus, volume, cover, légende). `publier.mjs` le lance et s'arrête sur un écart, sauf `--forcer`.
 - `illus.mjs` : gabarits d'habillage (photo, carte texte, clip).
 - `points.mjs` : silhouette en nuage de points, la direction artistique de `charte.md`. Pas encore branché dans `build.mjs`.
 
-## Propre à l'installation de dooc
+## Configurer
 
-Ces parties ne marcheront pas telles quelles ailleurs. Demander à Claude de les adapter à ses propres dossiers :
-- les chemins du NAS (`//192.168.1.252/video-ia`) dans `montage-reel`, `banque`, `style-reel` et `banque-index.mjs` ;
-- `publier.mjs`, qui copie le livrable sur le NAS et l'envoie dans Immich ;
-- `outils/page/`, la page de relecture servie par le NAS ;
-- le chemin de `filmcraft-cli` (variable `FILMCRAFT_CLI` pour le changer).
+Sans réglage, tout marche en local : le dossier de travail est `travail/` à la racine du dépôt (hors git) et la publication Immich est ignorée.
+
+Pour un NAS, Immich ou FilmCraft installé ailleurs, copier `config.local.example.json` en `config.local.json` (hors git) et l'adapter :
+
+| Clé | Rôle | Variable d'environnement |
+|---|---|---|
+| `dossierTravail` | banque, écrans, références de style, livrables et projets publiés (chemin local ou `//serveur/partage`) | `VIDEO_IA` |
+| `immich.url` | serveur Immich ; vide = pas d'envoi | `IMMICH_URL` |
+| `immich.album` | album des montages finis (défaut « Montages finis ») | `IMMICH_ALBUM` |
+| `filmcraftCli` | chemin de `filmcraft-cli` | `FILMCRAFT_CLI` |
+| `relecture` | adresse de la page de relecture, si elle tourne sur un serveur | |
+| `rushes` | dossiers où lire les rushes du téléphone (lecture seule) | |
+
+Ordre : `config.local.json`, puis la variable d'environnement, puis la valeur par défaut. `test-pitch/outils/config.mjs` lit ces réglages pour `publier.mjs`, `banque-index.mjs`, `page/serveur.mjs` et `fcproj.mjs`. La clé API Immich reste dans `~/.config/immich/api-key`.
+
+`publier.mjs` copie le livrable et le projet dans le dossier de travail, puis l'envoie dans Immich si `immich.url` est réglé. `outils/page/` est la page de relecture : en local, `node test-pitch/outils/page/serveur.mjs`.
 
 ## Licence
 

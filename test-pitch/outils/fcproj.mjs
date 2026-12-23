@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { config } from './config.mjs';
 
 const TPS = 254016000000; // ticks FilmCraft par seconde
 const FPS = 30;
@@ -16,7 +17,8 @@ const tk = (sec) => Math.round(sec * TPS);
 const frame = (sec) => Math.round(sec * FPS);
 const fk = (f) => f * (TPS / FPS); // image → ticks (exact)
 
-export const CLI = process.env.FILMCRAFT_CLI || 'C:/Program Files/ArtCraft/FilmCraft/filmcraft-cli.exe';
+// Exécutable : filmcraftCli de config.local.json, sinon FILMCRAFT_CLI, sinon l'installation par défaut d'ArtCraft (config.mjs).
+export const CLI = config.filmcraftCli;
 
 // Lance une passe : renvoie le résultat de chaque ligne, s'arrête à la première erreur.
 function run(args, lines, tmp, label) {
@@ -45,7 +47,7 @@ function lumetri(grading) {
 
 // Cadrage d'un plan (build.mjs : #cam scale k autour de l'origine o, #cadre décalé de dx et zoomé de s autour du centre)
 // → Motion FilmCraft : échelle K = k·s, position du centre P = o + k·(centre + dx − o).
-function motion(k, cadre, origin) {
+function motion(k, cadre, origin = '50% 50%') {
   const [ox, oy] = origin.split(/\s+/).map((v, i) => (parseFloat(v) / 100) * (i ? 1920 : 1080));
   const dx = cadre?.dx ?? 0, s = cadre?.s ?? 1;
   return { scale: +(k * s * 100).toFixed(3), position: [+(ox + k * (540 + dx - ox)).toFixed(2), +(oy + k * (960 - oy)).toFixed(2)] };
@@ -127,6 +129,28 @@ function traiterVoix(C) {
   C.push({ id: 'mixer.addInsert', params: { strip: 'A1', effect: 'dynamics_rack', slot: 3 } });
   C.push({ id: 'mixer.setInsert', params: { strip: 'A1', slot: 3, params: { comp_threshold: -24, comp_ratio: 3, comp_attack: 5, comp_release: 80, comp_makeup: 4 } } });
 }
+// ---------- Retouches à la main ----------
+// projet/montage.fcproj.genere.json garde la taille et la date du projet tel que build.mjs l'a écrit.
+// Projet différent de ce témoin = retouché dans FilmCraft. Sans témoin (prise antérieure) : retouché
+// s'il est plus récent que le segments.json d'avant ce build.
+const temoin = (proj) => path.join(proj, 'montage.fcproj.genere.json');
+const signature = (f) => { const st = fs.statSync(f); return JSON.stringify({ taille: st.size, mtimeMs: Math.round(st.mtimeMs) }); };
+export const noterGeneration = (proj) => fs.writeFileSync(temoin(proj), signature(path.join(proj, 'montage.fcproj')));
+
+// Avant de recréer montage.fcproj : s'il a été retouché, le renommer en montage.<date UTC>.fcproj.bak.
+// segAvantMs : date de segments.json avant ce build (null s'il n'existait pas). Renvoie le chemin de la copie, ou null.
+export function sauverRetouches(proj, segAvantMs, { ecraser = false, maintenant = new Date() } = {}) {
+  const fcproj = path.join(proj, 'montage.fcproj');
+  if (ecraser || !fs.existsSync(fcproj)) return null;
+  let retouche;
+  try { retouche = fs.readFileSync(temoin(proj), 'utf8') !== signature(fcproj); }
+  catch { retouche = segAvantMs == null || fs.statSync(fcproj).mtimeMs > segAvantMs; }
+  if (!retouche) return null;
+  const date = maintenant.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z'); // YYYYMMDDTHHmmssZ
+  const bak = path.join(proj, `montage.${date}.fcproj.bak`);
+  fs.renameSync(fcproj, bak);
+  return bak;
+}
 
 /**
  * @param o.proj dossier projet/ de la prise   @param o.segs plans (srcStart, dur, outStart, scale)
@@ -175,5 +199,6 @@ export function build(o) {
   traiterVoix(C);
   run(['--project', fcproj, '--save'], C, tmp, 'c-effets');
   fs.rmSync(tmp, { recursive: true, force: true });
+  noterGeneration(proj);
   return fcproj;
 }
