@@ -1,15 +1,17 @@
-// Range un montage fini : copie livrable/ sur le NAS et envoie video.mp4 dans l'album Immich « Montages finis ».
+// Range un montage fini : copie livrable/ dans le dossier de travail (NAS) et envoie video.mp4 dans l'album Immich.
 // Usage : node outils/publier.mjs <dossier-prise> [nom]
-//   nom : nom du dossier sur le NAS et du fichier dans Immich (défaut : <dossier parent>-<prise>, ex. test-pitch-prise-180136)
-// Clé API : ~/.config/immich/api-key. NAS : \\192.168.1.252\video-ia (compte dooc, enregistré par cmdkey).
+//   nom : nom du dossier de destination et du fichier dans Immich (défaut : <dossier parent>-<prise>, ex. test-pitch-prise-180136)
+// Réglages (config.mjs) : dossierTravail, immich.url, immich.album. Sans immich.url : copie seule, envoi Immich ignoré.
+// Clé API Immich : ~/.config/immich/api-key.
 // Sans risque à relancer : Immich reconnaît un doublon par sa somme de contrôle, la copie écrase le dossier du même nom.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { config } from './config.mjs';
 
-const IMMICH = process.env.IMMICH_URL || 'http://192.168.1.111:2283';
-const NAS = process.env.VIDEO_IA_NAS || '//192.168.1.252/video-ia';
-const ALBUM = 'Montages finis';
+const IMMICH = config.immich.url;
+const NAS = config.dossierTravail;
+const ALBUM = config.immich.album;
 
 const dir = path.resolve(process.argv[2] || '.');
 const nom = process.argv[3] || `${path.basename(path.dirname(dir))}-${path.basename(dir)}`;
@@ -22,16 +24,21 @@ const liv = path.join(dir, 'livrable');
 const video = path.join(liv, 'video.mp4');
 if (!fs.existsSync(video)) throw new Error(`pas de ${video}`);
 
-// 0. Immich d'abord : clé lue et serveur joignable, sinon rien n'est copié (publication à moitié faite)
+// 0. Immich d'abord : clé lue et serveur joignable, sinon rien n'est copié (publication à moitié faite).
+// Immich non configuré : on ne s'y connecte pas du tout, seule la copie est faite.
 const cleFichier = path.join(os.homedir(), '.config/immich/api-key');
-const key = (() => { try { return fs.readFileSync(cleFichier, 'utf8').trim(); } catch { return ''; } })();
-if (!key) { console.error(`Clé API Immich absente ou vide (${cleFichier}). Rien n'a été copié.`); process.exit(1); }
-try {
-  const r = await fetch(IMMICH + '/api/server/ping', { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error(`réponse ${r.status}`);
-} catch (e) {
-  console.error(`Immich injoignable (${IMMICH}/api/server/ping) : ${e.cause?.code || e.message}. Rien n'a été copié.`);
-  process.exit(1);
+let key = '';
+if (!IMMICH) console.log('Immich non configuré (immich.url de config.local.json ou IMMICH_URL) : publication Immich ignorée.');
+else {
+  key = (() => { try { return fs.readFileSync(cleFichier, 'utf8').trim(); } catch { return ''; } })();
+  if (!key) { console.error(`Clé API Immich absente ou vide (${cleFichier}). Rien n'a été copié.`); process.exit(1); }
+  try {
+    const r = await fetch(IMMICH + '/api/server/ping', { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(`réponse ${r.status}`);
+  } catch (e) {
+    console.error(`Immich injoignable (${IMMICH}/api/server/ping) : ${e.cause?.code || e.message}. Rien n'a été copié.`);
+    process.exit(1);
+  }
 }
 
 // 1. Copie du livrable sur le NAS
@@ -65,6 +72,7 @@ console.log(`Projet : ${projDest} (${copies} fichier(s) copié(s))`);
 if (fs.existsSync(path.join(dir, 'projet', 'montage.fcproj'))) console.log(`FilmCraft : ${path.join(projDest, 'projet', 'montage.fcproj')}`);
 
 // 2. Envoi dans Immich
+if (!IMMICH) process.exit(0);
 const api = async (p, opt = {}) => {
   const r = await fetch(IMMICH + '/api' + p, { ...opt, headers: { 'x-api-key': key, ...(opt.json ? { 'content-type': 'application/json' } : {}), ...opt.headers }, body: opt.json ? JSON.stringify(opt.json) : opt.body });
   if (!r.ok) throw new Error(`${p} → ${r.status} ${await r.text()}`);

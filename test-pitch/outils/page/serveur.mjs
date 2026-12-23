@@ -1,18 +1,20 @@
-// Page de relecture d'un montage. Sur le NAS : service systemd `relecture` (LXC 104, http://192.168.1.252:8765, ROOT=/mnt/nas/video-ia/projets). En local : node test-pitch/outils/page/serveur.mjs puis http://localhost:8765
+// Page de relecture d'un montage. Sur un serveur : service systemd `relecture` (adresse : `relecture` de config.local.json, ROOT=<dossier de travail>/projets). En local : node test-pitch/outils/page/serveur.mjs puis http://localhost:8765
 // Lecture seule : ne modifie ni config.json ni les livrables. Les notes restent dans le navigateur (localStorage).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { config } from '../config.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// ROOT : dossier qui contient des prise-* (défaut test-pitch/ du dépôt) ou des séries qui en contiennent (NAS : /mnt/nas/video-ia/projets).
+// ROOT : dossier qui contient des prise-* (défaut test-pitch/ du dépôt) ou des séries qui en contiennent (serveur : <dossier de travail>/projets).
 const root = path.resolve(process.env.ROOT || path.join(here, '..', '..'));
 // LIVRABLES : si <prise>/livrable/video.mp4 manque, cherche <LIVRABLES>/<série>-<prise>/video.mp4 (rangement de publier.mjs).
 const LIVRABLES = process.env.LIVRABLES || '';
-const BANQUE = process.env.BANQUE || '//192.168.1.252/video-ia/banque/clips';
-const ECRANS = process.env.ECRANS || '//192.168.1.252/video-ia/ecrans';
+// BANQUE, ECRANS : par défaut, dans le dossier de travail (config.mjs).
+const BANQUE = process.env.BANQUE || path.join(config.dossierTravail, 'banque', 'clips');
+const ECRANS = process.env.ECRANS || path.join(config.dossierTravail, 'ecrans');
 const PORT = +(process.env.PORT || 8765);
 const MIME = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8', '.json': 'application/json; charset=utf-8' };
 
