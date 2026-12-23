@@ -302,8 +302,9 @@ const habIllus = illus.filter((_, k) => cfg.illus[k].kind !== 'clip');
 const habHtml = habIllus.length ? html
   .replace('background: #000;', 'background: transparent;')
   .replace(/<div id="cam">[\s\S]*?\n      <\/div>\n      <div id="illus">/, '<div id="illus">')
-  .replace(/<div id="illus">[\s\S]*?\n      <\/div>\n      <div id="captions"[\s\S]*?\n      <\/div>\n/, `<div id="illus">\n${habIllus.map((x) => x.html).join('\n')}\n      </div>\n`)
-  .replace(/const tl = gsap\.timeline\(\{ paused: true \}\);\n[\s\S]*?      window\.__timelines/, `const tl = gsap.timeline({ paused: true });\n${habIllus.map((x) => x.js).join('')}      window.__timelines`) : null;
+  // Remplacements par fonction : le texte des cartes est recopié tel quel (une chaîne interpréterait « $$ », « $& »…)
+  .replace(/<div id="illus">[\s\S]*?\n      <\/div>\n      <div id="captions"[\s\S]*?\n      <\/div>\n/, () => `<div id="illus">\n${habIllus.map((x) => x.html).join('\n')}\n      </div>\n`)
+  .replace(/const tl = gsap\.timeline\(\{ paused: true \}\);\n[\s\S]*?      window\.__timelines/, () => `const tl = gsap.timeline({ paused: true });\n${habIllus.map((x) => x.js).join('')}      window.__timelines`) : null;
 const habFile = path.join(proj, 'habillage.html');
 if (habHtml && (!fs.existsSync(habFile) || fs.readFileSync(habFile, 'utf8') !== habHtml)) fs.writeFileSync(habFile, habHtml);
 
