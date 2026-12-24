@@ -112,7 +112,12 @@ fd.append('fileModifiedAt', st.mtime.toISOString());
 fd.append('assetData', await fs.openAsBlob(video, { type: 'video/mp4' }), `${nom}.mp4`);
 const up = await api('/assets', { method: 'POST', body: fd });
 console.log(`Immich : ${up.status} (${up.id})`);
-if (legende) await api(`/assets/${up.id}`, { method: 'PUT', json: { description: legende } });
+// Même contenu déjà envoyé sous un autre nom, ou jeté à la corbeille : cet élément n'est pas une nouvelle version de `nom`.
+// On ne touche ni à sa légende, ni aux versions d'avant, sinon `nom` disparaîtrait de l'album.
+const connu = up.status === 'duplicate' ? await api(`/assets/${up.id}`) : null;
+const autre = !!connu && (connu.isTrashed || connu.originalFileName !== `${nom}.mp4`);
+if (autre) console.warn(`Immich a déjà cette vidéo ${connu.isTrashed ? 'dans sa corbeille' : `sous le nom « ${connu.originalFileName} »`} : les versions d'avant de « ${nom} » restent dans l'album.`);
+if (legende && !autre) await api(`/assets/${up.id}`, { method: 'PUT', json: { description: legende } });
 
 let album = (await api('/albums')).find((a) => a.albumName === ALBUM);
 if (!album) album = await api('/albums', { method: 'POST', json: { albumName: ALBUM, description: 'Vidéos montées, prêtes à partager par lien public' } });
@@ -124,7 +129,7 @@ console.log(`Album « ${ALBUM} » : ${album.id}`);
 // 3. Versions d'avant du même nom : retirées de l'album, une fois la nouvelle en place. La recherche d'Immich est partielle
 // (« a.mp4 » trouve « aa.mp4 ») : on compare le nom entier.
 const avant = [];
-for (let page = 1; page;) {
+for (let page = autre ? 0 : 1; page;) {
   const { assets } = await api('/search/metadata', { method: 'POST', json: { albumIds: [album.id], originalFileName: `${nom}.mp4`, size: 1000, page } });
   avant.push(...assets.items.filter((a) => a.originalFileName === `${nom}.mp4` && a.id !== up.id).map((a) => a.id));
   page = +assets.nextPage || 0;
