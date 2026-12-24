@@ -146,7 +146,7 @@ test-pitch/
 demo/              premier essai HyperFrames (npm run render)
 ```
 
-Principaux scripts de `test-pitch/outils/` :
+Principaux scripts de `test-pitch/outils/` (tests : `npm test`, lancés par la CI à chaque PR) :
 - `build.mjs` : monte une prise à partir de `config.json` et de la transcription.
 - `phrases.mjs` : découpe la transcription en phrases numérotées, plus faciles à lire que le JSON.
 - `controle.mjs` : contrôle final. Livre `video.mp4`, retranscrit la vidéo, la compare au texte attendu et mesure le volume.
