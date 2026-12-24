@@ -34,7 +34,7 @@ test('type d’illustration inconnu : arrêt avant les sorties', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Error:.*mots 1 à 3.*bizarre.*Types possibles/);
   assert.equal((r.stderr.match(/error/gi) || []).length, 1);
-  assert.ok(!fs.existsSync(path.join(dir, 'livrable')));
+  for (const f of ['livrable', 'projet/silences.json']) assert.ok(!fs.existsSync(path.join(dir, f)), f);
 });
 
 test('config.json sans cuts, fixes, keywords ni origin : valeurs par défaut', () => {
