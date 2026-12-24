@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const OUTIL = path.join(path.dirname(fileURLToPath(import.meta.url)), 'publier.mjs');
 
@@ -33,6 +33,118 @@ test('nom avec /, \\ ou .. : refusé avant toute copie', () => {
     assert.match(r.stderr, /nom invalide/i, nom);
     assert.deepEqual(contenu(c.nas), [], `${nom} : copie faite`);
   }
+});
+
+test('nom invalide pour un dossier direct : refusé sans toucher aux autres dossiers', () => {
+  for (const nom of ['.', 'bad.', 'bad ', ' leading', 'a:b', 'a*b', 'a?b', 'a"b', 'a<b', 'a>b', 'a|b', 'a\nb', 'VOISIN~1', 'NUL', 'com1.txt', '.cache']) {
+    const c = contexte();
+    fs.mkdirSync(path.join(c.nas, 'livrables', 'voisin'), { recursive: true });
+    fs.writeFileSync(path.join(c.nas, 'livrables', 'voisin', 'garde.txt'), 'garde');
+    const r = c.publier(nom);
+    assert.notEqual(r.status, 0, JSON.stringify(nom));
+    assert.match(r.stderr, /nom invalide/i, JSON.stringify(nom));
+    assert.equal(fs.readFileSync(path.join(c.nas, 'livrables', 'voisin', 'garde.txt'), 'utf8'), 'garde');
+  }
+});
+
+test('publication remplace le livrable : fichiers exacts, types mis à jour, autres dossiers gardés', () => {
+  const c = contexte();
+  c.env.IMMICH_URL = '';
+  const dest = path.join(c.nas, 'livrables', 'essai');
+  fs.mkdirSync(path.join(dest, 'en-trop'), { recursive: true });
+  fs.writeFileSync(path.join(dest, 'ancien.txt'), 'ancien');
+  fs.writeFileSync(path.join(dest, 'type-fichier'), 'ancien');
+  fs.mkdirSync(path.join(dest, 'type-dossier'));
+  fs.mkdirSync(path.join(c.nas, 'livrables', 'voisin'));
+  fs.writeFileSync(path.join(c.nas, 'livrables', 'voisin', 'garde.txt'), 'garde');
+  fs.mkdirSync(path.join(c.dir, 'livrable', 'type-fichier'));
+  fs.writeFileSync(path.join(c.dir, 'livrable', 'type-fichier', 'nouveau.txt'), 'nouveau');
+  fs.writeFileSync(path.join(c.dir, 'livrable', 'type-dossier'), 'fichier');
+  const r = c.publier('essai');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(contenu(dest).sort(), ['type-dossier', 'type-fichier', path.join('type-fichier', 'nouveau.txt'), 'video.mp4'].sort());
+  assert.equal(fs.readFileSync(path.join(dest, 'type-dossier'), 'utf8'), 'fichier');
+  assert.equal(fs.readFileSync(path.join(c.nas, 'livrables', 'voisin', 'garde.txt'), 'utf8'), 'garde');
+});
+
+test('nom de fichier dont la casse ou les accents changent : une seule version, la locale', () => {
+  const c = contexte();
+  c.env.IMMICH_URL = '';
+  const dest = path.join(c.nas, 'livrables', 'essai');
+  fs.mkdirSync(dest, { recursive: true });
+  fs.writeFileSync(path.join(dest, 'Video.mp4'), 'ancienne casse');
+  fs.writeFileSync(path.join(c.dir, 'livrable', 'video.mp4'), 'video');
+  fs.writeFileSync(path.join(dest, 'café.txt'), 'ancienne forme');
+  fs.writeFileSync(path.join(c.dir, 'livrable', 'cafe\u0301.txt'), 'nouvelle forme');
+  const r = c.publier('essai');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readdirSync(dest).sort(), ['cafe\u0301.txt', 'video.mp4']);
+  assert.equal(fs.readFileSync(path.join(dest, 'video.mp4'), 'utf8'), 'video');
+});
+
+test('un lien dans la destination est retiré, sa cible reste', () => {
+  const c = contexte();
+  c.env.IMMICH_URL = '';
+  const dest = path.join(c.nas, 'livrables', 'essai'), ailleurs = path.join(c.home, 'ailleurs');
+  fs.mkdirSync(dest, { recursive: true });
+  for (const n of ['en-trop', 'sous']) {
+    fs.mkdirSync(path.join(ailleurs, n), { recursive: true });
+    fs.writeFileSync(path.join(ailleurs, n, 'garde.txt'), 'garde');
+    fs.symlinkSync(path.join(ailleurs, n), path.join(dest, n), 'junction');
+  }
+  fs.mkdirSync(path.join(c.dir, 'livrable', 'sous'));
+  fs.writeFileSync(path.join(c.dir, 'livrable', 'sous', 'a.txt'), 'a');
+  const r = c.publier('essai');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(contenu(dest).sort(), ['sous', path.join('sous', 'a.txt'), 'video.mp4'].sort());
+  for (const n of ['en-trop', 'sous']) assert.deepEqual(fs.readdirSync(path.join(ailleurs, n)), ['garde.txt'], n);
+});
+
+// Lance publier.mjs avec `fs.<fonction>` remplacée : simule un NAS coupé en route.
+const avecPanne = (c, code) => {
+  const panne = path.join(c.home, 'panne.mjs');
+  fs.writeFileSync(panne, `import fs from 'node:fs';\n${code}`);
+  return spawnSync(process.execPath, ['--import', pathToFileURL(panne).href, OUTIL, c.dir, 'essai', '--forcer'], { env: { ...c.env, IMMICH_URL: '' }, encoding: 'utf8' });
+};
+const PANNES = {
+  'copie coupée au milieu': "import path from 'node:path'; fs.cpSync = (a, b) => { fs.mkdirSync(b); fs.writeFileSync(path.join(b, 'video.mp4'), 'moitié'); throw new Error('NAS coupé'); };",
+  'échange refusé': "const r = fs.renameSync; fs.renameSync = (a, b) => { if (a.endsWith('.nouveau')) throw new Error('NAS coupé'); r(a, b); };",
+};
+test('panne pendant la publication : ancien livrable intact, relance complète', () => {
+  for (const [nom, code] of Object.entries(PANNES)) {
+    const c = contexte(), dest = path.join(c.nas, 'livrables', 'essai');
+    fs.mkdirSync(path.join(dest, 'aa'), { recursive: true });
+    fs.writeFileSync(path.join(dest, 'aa', 'vieux.txt'), 'vieux');
+    fs.writeFileSync(path.join(dest, 'video.mp4'), 'ancienne');
+    const r = avecPanne(c, code);
+    assert.notEqual(r.status, 0, nom);
+    assert.match(r.stderr, /NAS coupé/, nom);
+    assert.deepEqual(contenu(dest).sort(), ['aa', path.join('aa', 'vieux.txt'), 'video.mp4'], nom);
+    assert.equal(fs.readFileSync(path.join(dest, 'video.mp4'), 'utf8'), 'ancienne', nom);
+    c.env.IMMICH_URL = '';
+    assert.equal(c.publier('essai').status, 0, nom);
+    assert.deepEqual(contenu(path.join(c.nas, 'livrables')).sort(), ['essai', path.join('essai', 'video.mp4')], nom);
+  }
+});
+
+test('fichiers en lecture seule : une deuxième publication marche', () => {
+  const c = contexte();
+  c.env.IMMICH_URL = '';
+  fs.chmodSync(path.join(c.dir, 'livrable', 'video.mp4'), 0o444);
+  for (let i = 0; i < 2; i++) { const r = c.publier('essai'); assert.equal(r.status, 0, r.stderr); }
+  assert.deepEqual(contenu(path.join(c.nas, 'livrables')).sort(), ['essai', path.join('essai', 'video.mp4')]);
+});
+
+test('destination qui est un lien : le lien est remplacé, sa cible reste', () => {
+  const c = contexte(), cible = path.join(c.home, 'cible');
+  c.env.IMMICH_URL = '';
+  fs.mkdirSync(cible); fs.writeFileSync(path.join(cible, 'garde.txt'), 'garde');
+  fs.mkdirSync(path.join(c.nas, 'livrables'));
+  fs.symlinkSync(cible, path.join(c.nas, 'livrables', 'essai'), 'junction');
+  const r = c.publier('essai');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readdirSync(cible), ['garde.txt']);
+  assert.deepEqual(contenu(path.join(c.nas, 'livrables', 'essai')), ['video.mp4']);
 });
 
 test('nom sans séparateur ni .. : la publication suit son cours', async () => {

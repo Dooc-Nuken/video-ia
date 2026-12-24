@@ -4,7 +4,7 @@
 //   nom : nom du dossier de destination et du fichier dans Immich (défaut : <dossier parent>-<prise>, ex. test-pitch-prise-180136)
 // Réglages (config.mjs) : dossierTravail, immich.url, immich.album. Sans immich.url : copie seule, envoi Immich ignoré.
 // Clé API Immich : ~/.config/immich/api-key.
-// Sans risque à relancer : Immich reconnaît un doublon par sa somme de contrôle, la copie écrase le dossier du même nom.
+// Sans risque à relancer : Immich reconnaît un doublon par sa somme de contrôle, le dossier du même nom est remplacé.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,9 +20,10 @@ const forcer = args.includes('--forcer');
 const [argDir, argNom] = args.filter((a) => a !== '--forcer');
 const dir = path.resolve(argDir || '.');
 const nom = argNom || `${path.basename(path.dirname(dir))}-${path.basename(dir)}`;
-// Le nom devient un dossier du NAS et un nom de fichier Immich : pas de séparateur ni de « .. » (sortie de livrables/)
-if (/[\\/]/.test(nom) || nom.includes('..') || !nom.trim()) {
-  console.error(`nom invalide : « ${nom} ». Sans « / », « \\ » ni « .. ».`);
+// Le nom devient un dossier du NAS, remplacé en entier, et un nom de fichier Immich : il doit désigner un sous-dossier
+// direct de livrables/. « . » n'en est pas un ; Windows retire les points et espaces de la fin, et « LONGNO~1 » vise un autre dossier.
+if (!nom || nom.includes('..') || /[\\/:*?"<>|\x00-\x1f\x7f]|^[.\s]|[.\s]$|~\d/.test(nom) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(nom)) {
+  console.error(`nom invalide : « ${nom} ». Sans / \\ : * ? " < > | ni « .. » ni « ~1 », sans point ni espace au début ou à la fin, et pas un nom réservé par Windows (CON, NUL…).`);
   process.exit(1);
 }
 const liv = path.join(dir, 'livrable');
@@ -56,7 +57,15 @@ else {
 
 // 1. Copie du livrable sur le NAS
 const dest = path.join(NAS, 'livrables', nom);
-fs.cpSync(liv, dest, { recursive: true });
+// Copie complète à côté, puis échange : si la copie échoue, l'ancien livrable est intact. Aucun fichier d'avant ne reste.
+const neuf = path.join(NAS, 'livrables', `.${nom}.nouveau`), ancien = path.join(NAS, 'livrables', `.${nom}.ancien`);
+const jette = (d) => fs.rmSync(d, { recursive: true, force: true }); // un lien est retiré, sa cible reste
+jette(neuf);
+try { fs.cpSync(liv, neuf, { recursive: true }); } catch (e) { try { jette(neuf); } catch { /* NAS coupé : effacé la prochaine fois */ } throw e; }
+const deja = !!fs.lstatSync(dest, { throwIfNoEntry: false });
+if (deja) { jette(ancien); fs.renameSync(dest, ancien); }
+try { fs.renameSync(neuf, dest); } catch (e) { if (deja) fs.renameSync(ancien, dest); throw e; }
+try { jette(ancien); } catch (e) { console.warn(`Ancien livrable à effacer à la main : ${ancien} (${e.message})`); }
 console.log(`NAS : ${dest}`);
 
 // 1 bis. Copie du projet (sans livrable ni fichiers temporaires) dans projets/<série>/<prise>, pour la page de relecture du NAS.
