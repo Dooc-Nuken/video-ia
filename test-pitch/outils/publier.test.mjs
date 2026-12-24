@@ -165,12 +165,45 @@ const publierAsync = (c, env, nom = 'essai', forcer = true) => new Promise((ok) 
   p.stdout.on('data', (d) => { stdout += d; });
   p.on('close', (status) => ok({ status, stderr, stdout }));
 });
-// Faux Immich : `ping` = code de réponse de /api/server/ping ; le reste répond 500.
+// Faux Immich en mémoire : `ping` = code de réponse de /api/server/ping ; un album, recherche partielle rendue une vidéo par page.
 async function fauxImmich(ping) {
-  let n = 0;
-  const s = http.createServer((req, res) => { n++; res.writeHead(req.url === '/api/server/ping' ? ping : 500, { 'content-type': 'application/json' }); res.end(req.url === '/api/server/ping' && ping === 200 ? '{"res":"pong"}' : '{}'); });
+  let n = 0, seq = 0, failAdd = false, globalDeletes = 0;
+  const assets = new Map(), album = new Set();
+  const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+  const s = http.createServer(async (req, res) => {
+    n++;
+    if (req.url === '/api/server/ping') return json(res, ping, { res: 'pong' });
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString();
+    if (req.method === 'POST' && req.url === '/api/assets') {
+      const originalFileName = /filename="([^"]+)"/.exec(raw)?.[1];
+      const start = raw.indexOf('name="assetData"'), contenuVideo = raw.slice(raw.indexOf('\r\n\r\n', start) + 4).split('\r\n--')[0];
+      const same = [...assets.values()].find((a) => a.contenu === contenuVideo);
+      if (same) return json(res, 201, { status: 'duplicate', id: same.id });
+      const id = `asset-${++seq}`; assets.set(id, { id, originalFileName, contenu: contenuVideo });
+      return json(res, 201, { status: 'created', id });
+    }
+    if (req.method === 'GET' && req.url === '/api/albums') return json(res, 200, [{ id: 'album-1', albumName: 'Montages finis' }]);
+    if (req.method === 'PUT' && req.url === '/api/albums/album-1/assets') {
+      const ids = JSON.parse(raw).ids;
+      if (failAdd) return json(res, 200, ids.map((id) => ({ id, success: false, error: 'failed' })));
+      return json(res, 200, ids.map((id) => { const duplicate = album.has(id); album.add(id); return { id, success: !duplicate, error: duplicate ? 'duplicate' : null }; }));
+    }
+    if (req.method === 'POST' && req.url === '/api/search/metadata') {
+      const q = JSON.parse(raw), matches = [...album].map((id) => assets.get(id)).filter((a) => a?.originalFileName.includes(q.originalFileName));
+      const page = q.page || 1, items = matches.slice(page - 1, page);
+      return json(res, 200, { assets: { items, nextPage: page < matches.length ? String(page + 1) : null } });
+    }
+    if (req.method === 'DELETE' && req.url === '/api/albums/album-1/assets') {
+      const ids = JSON.parse(raw).ids;
+      for (const id of ids) album.delete(id);
+      return json(res, 200, ids.map((id) => ({ id, success: true, error: null })));
+    }
+    if (req.method === 'DELETE' && req.url === '/api/assets') globalDeletes++;
+    return json(res, 500, {});
+  });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
-  return { url: `http://127.0.0.1:${s.address().port}`, requetes: () => n, close: () => { s.closeAllConnections(); s.close(); } };
+  return { url: `http://127.0.0.1:${s.address().port}`, requetes: () => n, album: () => [...album].map((id) => assets.get(id)), asset: (id) => assets.get(id), echouerAjout: (v) => { failAdd = v; }, suppressionsGlobales: () => globalDeletes, close: () => { s.closeAllConnections(); s.close(); } };
 }
 const cle = (c, valeur) => { fs.mkdirSync(path.join(c.home, '.config', 'immich'), { recursive: true }); fs.writeFileSync(path.join(c.home, '.config', 'immich', 'api-key'), valeur); };
 
@@ -255,4 +288,52 @@ test('livrable pas prêt à poster, sans --forcer : écarts affichés, rien copi
   assert.match(r.stderr, /video\.mp4 illisible|cover\.png manquant/);
   assert.deepEqual(contenu(c.nas), []);
   assert.equal(f.requetes(), 0, 'Immich contacté');
+});
+
+test('réexport sous le même nom remplace seulement les anciens éléments de l’album', async () => {
+  const f = await fauxImmich(200), c = contexte(); cle(c, 'abc');
+  const publier = async (nom, contenuVideo) => {
+    fs.writeFileSync(path.join(c.dir, 'livrable', 'video.mp4'), contenuVideo);
+    const r = await publierAsync(c, { IMMICH_URL: f.url }, nom);
+    assert.equal(r.status, 0, r.stderr);
+    return r;
+  };
+  await publier('a', 'premier');
+  const premier = f.album().map((a) => a.id);
+  await publier('aa', 'autre nom');
+  assert.match((await publier('a', 'second')).stdout, /retirées de l'album : 1 /);
+  assert.equal(f.album().length, 2);
+  assert.equal(f.asset(f.album().find((a) => a.originalFileName === 'a.mp4').id).contenu, 'second');
+  assert.ok(f.album().some((a) => a.originalFileName === 'aa.mp4'));
+  assert.ok(premier.length);
+  assert.equal(f.suppressionsGlobales(), 0);
+  f.close();
+});
+
+test('même contenu republié puis retour à une ancienne version : seul le contenu courant reste', async () => {
+  const f = await fauxImmich(200), c = contexte(); cle(c, 'abc');
+  const publier = async (contenuVideo) => { fs.writeFileSync(path.join(c.dir, 'livrable', 'video.mp4'), contenuVideo); return publierAsync(c, { IMMICH_URL: f.url }, 'essai'); };
+  assert.equal((await publier('un')).status, 0);
+  assert.equal((await publier('deux')).status, 0);
+  assert.equal((await publier('deux')).status, 0);
+  assert.equal(f.album().length, 1);
+  assert.equal(f.asset(f.album()[0].id).contenu, 'deux');
+  assert.equal((await publier('un')).status, 0);
+  assert.equal(f.album().length, 1);
+  assert.equal(f.asset(f.album()[0].id).contenu, 'un');
+  assert.equal(f.suppressionsGlobales(), 0);
+  f.close();
+});
+
+test('échec d’ajout : ancien élément conservé et aucune suppression globale', async () => {
+  const f = await fauxImmich(200), c = contexte(); cle(c, 'abc');
+  await publierAsync(c, { IMMICH_URL: f.url }, 'essai');
+  const ids = f.album().map((a) => a.id);
+  f.echouerAjout(true);
+  fs.writeFileSync(path.join(c.dir, 'livrable', 'video.mp4'), 'nouveau');
+  const r = await publierAsync(c, { IMMICH_URL: f.url }, 'essai');
+  assert.notEqual(r.status, 0);
+  assert.deepEqual(f.album().map((a) => a.id), ids);
+  assert.equal(f.suppressionsGlobales(), 0);
+  f.close();
 });

@@ -4,7 +4,8 @@
 //   nom : nom du dossier de destination et du fichier dans Immich (défaut : <dossier parent>-<prise>, ex. test-pitch-prise-180136)
 // Réglages (config.mjs) : dossierTravail, immich.url, immich.album. Sans immich.url : copie seule, envoi Immich ignoré.
 // Clé API Immich : ~/.config/immich/api-key.
-// Sans risque à relancer : Immich reconnaît un doublon par sa somme de contrôle, le dossier du même nom est remplacé.
+// Sans risque à relancer : le dossier du même nom est remplacé, et l'album ne garde que la dernière version de ce nom.
+// Les versions d'avant sortent de l'album mais restent dans Immich : rien n'y est supprimé.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,5 +116,21 @@ if (legende) await api(`/assets/${up.id}`, { method: 'PUT', json: { description:
 
 let album = (await api('/albums')).find((a) => a.albumName === ALBUM);
 if (!album) album = await api('/albums', { method: 'POST', json: { albumName: ALBUM, description: 'Vidéos montées, prêtes à partager par lien public' } });
-await api(`/albums/${album.id}/assets`, { method: 'PUT', json: { ids: [up.id] } });
+const ajout = await api(`/albums/${album.id}/assets`, { method: 'PUT', json: { ids: [up.id] } });
+const refus = ajout.find((r) => !r.success && r.error !== 'duplicate'); // « duplicate » : déjà dans l'album
+if (refus) throw new Error(`Immich n'a pas ajouté la vidéo à l'album « ${ALBUM} » : ${refus.error}`);
 console.log(`Album « ${ALBUM} » : ${album.id}`);
+
+// 3. Versions d'avant du même nom : retirées de l'album, une fois la nouvelle en place. La recherche d'Immich est partielle
+// (« a.mp4 » trouve « aa.mp4 ») : on compare le nom entier.
+const avant = [];
+for (let page = 1; page;) {
+  const { assets } = await api('/search/metadata', { method: 'POST', json: { albumIds: [album.id], originalFileName: `${nom}.mp4`, size: 1000, page } });
+  avant.push(...assets.items.filter((a) => a.originalFileName === `${nom}.mp4` && a.id !== up.id).map((a) => a.id));
+  page = +assets.nextPage || 0;
+}
+if (avant.length) {
+  const rates = (await api(`/albums/${album.id}/assets`, { method: 'DELETE', json: { ids: avant } })).filter((r) => !r.success);
+  console.log(`Versions d'avant retirées de l'album : ${avant.length - rates.length} (elles restent dans Immich)`);
+  if (rates.length) console.warn(`Pas retirées de l'album : ${rates.map((r) => `${r.id} (${r.error})`).join(', ')}`);
+}
