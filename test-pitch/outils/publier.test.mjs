@@ -205,7 +205,7 @@ async function fauxImmich(ping) {
     return json(res, 500, {});
   });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
-  return { url: `http://127.0.0.1:${s.address().port}`, requetes: () => n, album: () => [...album].map((id) => assets.get(id)), echouerAjout: (v) => { failAdd = v; }, suppressionsGlobales: () => globalDeletes, close: () => { s.closeAllConnections(); s.close(); } };
+  return { url: `http://127.0.0.1:${s.address().port}`, requetes: () => n, album: () => [...album].map((id) => assets.get(id)), video: (texte) => [...assets.values()].find((a) => a.contenu === texte), echouerAjout: (v) => { failAdd = v; }, suppressionsGlobales: () => globalDeletes, close: () => { s.closeAllConnections(); s.close(); } };
 }
 const cle = (c, valeur) => { fs.mkdirSync(path.join(c.home, '.config', 'immich'), { recursive: true }); fs.writeFileSync(path.join(c.home, '.config', 'immich', 'api-key'), valeur); };
 
@@ -327,15 +327,27 @@ test('même contenu republié, puis retour à une ancienne version : un seul él
   assert.equal(f.suppressionsGlobales(), 0);
 });
 
-test('contenu déjà dans Immich sous un autre nom : l’ancienne version et la légende de l’autre restent', async (t) => {
+test('contenu déjà dans Immich sous un autre nom : échec clair, album et légende inchangés', async (t) => {
   const { f, publie, contenu } = await album(t);
   await publie('b', 'vieux');
   await publie('a', 'x', 'légende de a');
+  await publie('a', 'y'); // « x » n'est plus dans l'album, mais reste dans Immich
   const r = await publie('b', 'x', 'légende de b');
-  assert.equal(r.status, 0, r.stderr);
+  assert.notEqual(r.status, 0);
   assert.match(r.stderr, /déjà cette vidéo sous le nom « a\.mp4 »/);
-  assert.deepEqual(contenu(), ['b.mp4:vieux', 'a.mp4:x']);
-  assert.equal(f.album()[1].description, 'légende de a');
+  assert.deepEqual(contenu(), ['b.mp4:vieux', 'a.mp4:y']);
+  assert.equal(f.video('x').description, 'légende de a');
+});
+
+test('même vidéo dans la corbeille d’Immich : échec clair, album inchangé', async (t) => {
+  const { f, publie, contenu } = await album(t);
+  await publie('essai', 'un');
+  await publie('essai', 'deux');
+  f.video('un').isTrashed = true;
+  const r = await publie('essai', 'un');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /corbeille/);
+  assert.deepEqual(contenu(), ['essai.mp4:deux']);
 });
 
 test('ajout à l’album refusé : l’ancienne version reste', async (t) => {
