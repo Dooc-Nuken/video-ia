@@ -39,6 +39,10 @@ styles/*/images/
 # Cache HyperFrames (chemins locaux)
 demo/.hyperframes/
 
+# Médias personnels : jamais dans le dépôt public
+blender/rendu/
+test-pitch/broll/
+
 # Réglages de l'installation (copie de config.local.example.json) et dossier de travail par défaut
 config.local.json
 /travail/

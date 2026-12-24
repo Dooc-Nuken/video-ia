@@ -20,6 +20,12 @@ const noFfmpeg = process.argv.includes('--no-ffmpeg');
 const noFilmcraft = process.argv.includes('--no-filmcraft');
 const ecraserFilmcraft = process.argv.includes('--ecraser-filmcraft');
 const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+// Type d'illustration mal écrit : arrêt avant l'encodage. Une seule ligne avec « Error » : c'est elle que l'appli Atelier vidéo affiche.
+const inconnue = (cfg.illus || []).find((x) => !ILL.TYPES.includes(x.kind));
+if (inconnue) {
+  fs.writeSync(2, `Error: config.json, illustration des mots ${inconnue.from} à ${inconnue.to} : type « ${inconnue.kind} » inconnu. Types possibles : ${ILL.TYPES.join(', ')}\n`);
+  process.exit(1);
+}
 // Champs facultatifs de config.json (aussi lus par fcproj.mjs)
 cfg.cuts ??= [];
 cfg.fixes ??= {};
