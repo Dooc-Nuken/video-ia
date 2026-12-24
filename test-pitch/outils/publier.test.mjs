@@ -165,12 +165,47 @@ const publierAsync = (c, env, nom = 'essai', forcer = true) => new Promise((ok) 
   p.stdout.on('data', (d) => { stdout += d; });
   p.on('close', (status) => ok({ status, stderr, stdout }));
 });
-// Faux Immich : `ping` = code de réponse de /api/server/ping ; le reste répond 500.
+// Faux Immich en mémoire : `ping` = code de réponse de /api/server/ping ; un album, recherche partielle rendue une vidéo par page.
 async function fauxImmich(ping) {
-  let n = 0;
-  const s = http.createServer((req, res) => { n++; res.writeHead(req.url === '/api/server/ping' ? ping : 500, { 'content-type': 'application/json' }); res.end(req.url === '/api/server/ping' && ping === 200 ? '{"res":"pong"}' : '{}'); });
+  let n = 0, seq = 0, failAdd = false, globalDeletes = 0;
+  const assets = new Map(), album = new Set();
+  const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+  const s = http.createServer(async (req, res) => {
+    n++;
+    if (req.url === '/api/server/ping') return json(res, ping, { res: 'pong' });
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString();
+    if (req.method === 'POST' && req.url === '/api/assets') {
+      const originalFileName = /filename="([^"]+)"/.exec(raw)?.[1];
+      const start = raw.indexOf('name="assetData"'), contenuVideo = raw.slice(raw.indexOf('\r\n\r\n', start) + 4).split('\r\n--')[0];
+      const same = [...assets.values()].find((a) => a.contenu === contenuVideo);
+      if (same) return json(res, 201, { status: 'duplicate', id: same.id });
+      const id = `asset-${++seq}`; assets.set(id, { id, originalFileName, contenu: contenuVideo });
+      return json(res, 201, { status: 'created', id });
+    }
+    if (req.method === 'GET' && req.url === '/api/albums') return json(res, 200, [{ id: 'album-1', albumName: 'Montages finis' }]);
+    if (req.method === 'PUT' && req.url === '/api/albums/album-1/assets') {
+      const ids = JSON.parse(raw).ids;
+      if (failAdd) return json(res, 200, ids.map((id) => ({ id, success: false, error: 'failed' })));
+      return json(res, 200, ids.map((id) => { const duplicate = album.has(id); album.add(id); return { id, success: !duplicate, error: duplicate ? 'duplicate' : null }; }));
+    }
+    if (req.method === 'POST' && req.url === '/api/search/metadata') {
+      const q = JSON.parse(raw), matches = [...(q.albumIds?.[0] === 'album-1' ? album : assets.keys())].map((id) => assets.get(id)).filter((a) => a?.originalFileName.includes(q.originalFileName));
+      const page = q.page || 1, items = matches.slice(page - 1, page);
+      return json(res, 200, { assets: { items, nextPage: page < matches.length ? String(page + 1) : null } });
+    }
+    if (req.method === 'DELETE' && req.url === '/api/albums/album-1/assets') {
+      const ids = JSON.parse(raw).ids;
+      return json(res, 200, ids.map((id) => album.delete(id) ? { id, success: true } : { id, success: false, error: 'not_found' }));
+    }
+    const un = assets.get(req.url.replace('/api/assets/', ''));
+    if (un && req.method === 'GET') return json(res, 200, un);
+    if (un && req.method === 'PUT') { Object.assign(un, JSON.parse(raw)); return json(res, 200, un); }
+    if (req.method === 'DELETE' && req.url === '/api/assets') globalDeletes++;
+    return json(res, 500, {});
+  });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
-  return { url: `http://127.0.0.1:${s.address().port}`, requetes: () => n, close: () => { s.closeAllConnections(); s.close(); } };
+  return { url: `http://127.0.0.1:${s.address().port}`, requetes: () => n, album: () => [...album].map((id) => assets.get(id)), video: (texte) => [...assets.values()].find((a) => a.contenu === texte), echouerAjout: (v) => { failAdd = v; }, suppressionsGlobales: () => globalDeletes, close: () => { s.closeAllConnections(); s.close(); } };
 }
 const cle = (c, valeur) => { fs.mkdirSync(path.join(c.home, '.config', 'immich'), { recursive: true }); fs.writeFileSync(path.join(c.home, '.config', 'immich', 'api-key'), valeur); };
 
@@ -255,4 +290,72 @@ test('livrable pas prêt à poster, sans --forcer : écarts affichés, rien copi
   assert.match(r.stderr, /video\.mp4 illisible|cover\.png manquant/);
   assert.deepEqual(contenu(c.nas), []);
   assert.equal(f.requetes(), 0, 'Immich contacté');
+});
+
+// Publie `contenu` sous `nom` dans un faux Immich ; rend aussi l'album, « nom:contenu ».
+async function album(t) {
+  const f = await fauxImmich(200), c = contexte();
+  t.after(() => f.close());
+  cle(c, 'abc');
+  const publie = async (nom, texte, legende = '') => {
+    fs.writeFileSync(path.join(c.dir, 'livrable', 'video.mp4'), texte);
+    fs.writeFileSync(path.join(c.dir, 'livrable', 'legende.txt'), legende);
+    return publierAsync(c, { IMMICH_URL: f.url }, nom);
+  };
+  return { f, publie, contenu: () => f.album().map((a) => `${a.originalFileName}:${a.contenu}`) };
+}
+
+test('réexport sous le même nom : la nouvelle version remplace l’ancienne dans l’album, rien d’autre ne bouge', async (t) => {
+  const { f, publie, contenu } = await album(t);
+  await publie('aa', 'autre nom'); // trouvé par la recherche partielle, en première page
+  await publie('a', 'premier');
+  const r = await publie('a', 'second');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /retirées de l'album : 1 /);
+  assert.deepEqual(contenu(), ['aa.mp4:autre nom', 'a.mp4:second']);
+  assert.equal(f.suppressionsGlobales(), 0);
+});
+
+test('même contenu republié, puis retour à une ancienne version : un seul élément, le bon', async (t) => {
+  const { f, publie, contenu } = await album(t);
+  for (const v of ['un', 'deux', 'deux', 'un']) {
+    const r = await publie('essai', v);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /Pas retirées/);
+    assert.deepEqual(contenu(), [`essai.mp4:${v}`]);
+  }
+  assert.equal(f.suppressionsGlobales(), 0);
+});
+
+test('contenu déjà dans Immich sous un autre nom : échec clair, album et légende inchangés', async (t) => {
+  const { f, publie, contenu } = await album(t);
+  await publie('b', 'vieux');
+  await publie('a', 'x', 'légende de a');
+  await publie('a', 'y'); // « x » n'est plus dans l'album, mais reste dans Immich
+  const r = await publie('b', 'x', 'légende de b');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /déjà cette vidéo sous le nom « a\.mp4 »/);
+  assert.deepEqual(contenu(), ['b.mp4:vieux', 'a.mp4:y']);
+  assert.equal(f.video('x').description, 'légende de a');
+});
+
+test('même vidéo dans la corbeille d’Immich : échec clair, album inchangé', async (t) => {
+  const { f, publie, contenu } = await album(t);
+  await publie('essai', 'un');
+  await publie('essai', 'deux');
+  f.video('un').isTrashed = true;
+  const r = await publie('essai', 'un');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /corbeille/);
+  assert.deepEqual(contenu(), ['essai.mp4:deux']);
+});
+
+test('ajout à l’album refusé : l’ancienne version reste', async (t) => {
+  const { f, publie, contenu } = await album(t);
+  await publie('essai', 'ancien');
+  f.echouerAjout(true);
+  const r = await publie('essai', 'nouveau');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /pas ajouté la vidéo à l'album/);
+  assert.deepEqual(contenu(), ['essai.mp4:ancien']);
 });
