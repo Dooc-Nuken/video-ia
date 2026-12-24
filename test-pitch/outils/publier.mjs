@@ -4,7 +4,7 @@
 //   nom : nom du dossier de destination et du fichier dans Immich (défaut : <dossier parent>-<prise>, ex. test-pitch-prise-180136)
 // Réglages (config.mjs) : dossierTravail, immich.url, immich.album. Sans immich.url : copie seule, envoi Immich ignoré.
 // Clé API Immich : ~/.config/immich/api-key.
-// Sans risque à relancer : Immich reconnaît un doublon par sa somme de contrôle, la copie écrase le dossier du même nom.
+// Sans risque à relancer : Immich reconnaît un doublon par sa somme de contrôle, le dossier publié suit le livrable.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,9 +20,10 @@ const forcer = args.includes('--forcer');
 const [argDir, argNom] = args.filter((a) => a !== '--forcer');
 const dir = path.resolve(argDir || '.');
 const nom = argNom || `${path.basename(path.dirname(dir))}-${path.basename(dir)}`;
-// Le nom devient un dossier du NAS et un nom de fichier Immich : pas de séparateur ni de « .. » (sortie de livrables/)
-if (/[\\/]/.test(nom) || nom.includes('..') || !nom.trim()) {
-  console.error(`nom invalide : « ${nom} ». Sans « / », « \\ » ni « .. ».`);
+// Le nom devient un dossier du NAS, vidé de ses fichiers en trop, et un nom de fichier Immich : il doit désigner un
+// sous-dossier direct de livrables/. « . » n'en est pas un ; Windows retire les points et les espaces de la fin.
+if (!nom || nom.includes('..') || /[\\/:*?"<>|\x00-\x1f\x7f]|^\s|[.\s]$/.test(nom)) {
+  console.error(`nom invalide : « ${nom} ». Sans / \\ : * ? " < > | ni « .. », sans espace au début, sans point ni espace à la fin.`);
   process.exit(1);
 }
 const liv = path.join(dir, 'livrable');
@@ -56,7 +57,21 @@ else {
 
 // 1. Copie du livrable sur le NAS
 const dest = path.join(NAS, 'livrables', nom);
-fs.cpSync(liv, dest, { recursive: true });
+// Les fichiers en trop ne partent qu'après la copie : si elle échoue, rien n'est perdu.
+// Windows et le NAS ignorent la casse : « Video.mp4 » et « video.mp4 » sont le même fichier.
+const memeNom = (n) => n.normalize('NFC').toLowerCase();
+const remplace = (src, dst) => {
+  const dossier = fs.statSync(src).isDirectory(), avant = fs.lstatSync(dst, { throwIfNoEntry: false });
+  // Un lien est retiré, jamais suivi : sa cible n'est pas à nous.
+  if (avant && (avant.isSymbolicLink() || avant.isDirectory() !== dossier)) fs.rmSync(dst, { recursive: true });
+  if (!dossier) { fs.copyFileSync(src, dst); return; }
+  fs.mkdirSync(dst, { recursive: true });
+  const anciens = fs.readdirSync(dst), deja = new Map(anciens.map((n) => [memeNom(n), n])), locaux = fs.readdirSync(src);
+  for (const n of locaux) remplace(path.join(src, n), path.join(dst, deja.get(memeNom(n)) ?? n));
+  const attendus = new Set(locaux.map(memeNom));
+  for (const n of anciens) if (!attendus.has(memeNom(n)) || deja.get(memeNom(n)) !== n) fs.rmSync(path.join(dst, n), { recursive: true, force: true });
+};
+remplace(liv, dest);
 console.log(`NAS : ${dest}`);
 
 // 1 bis. Copie du projet (sans livrable ni fichiers temporaires) dans projets/<série>/<prise>, pour la page de relecture du NAS.
